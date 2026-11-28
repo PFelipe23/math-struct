@@ -1380,3 +1380,19 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
 @media print { .export-dialog, .export-dialog::backdrop {display:none !important;} }
 
 .scratch-label { display: table; margin-bottom: 3px; padding: 1px 5px; border: 1px dashed currentColor; border-radius: 3px; color: #605075; font-size: 10px; }
+
+.math-assistance {
+  margin-top: 6px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  font: 11px/1.45 "Inter Variable", sans-serif;
+}
+.math-assistance ul { list-style: none; padding: 0; margin: 0; max-height: 150px; overflow: auto; }
+.math-assistance li { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 4px 6px; border-radius: 3px; cursor: pointer; }
+.math-assistance li[aria-selected="true"] { background: #eee8fa; }
+.math-assistance li span, .math-assistance li small { color: var(--muted); }
+.math-assistance li small { flex-basis: 100%; font-size: inherit; overflow-wrap: anywhere; }
+.math-assistance p, .math-assistance h4 { margin: 4px 2px; }
+.math-function-help .inline-tools { margin-top: 6px; flex-wrap: wrap; }

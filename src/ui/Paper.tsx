@@ -702,6 +702,7 @@ export function RegionLayer({
                         source={b.source}
                         sourceFormat={b.sourceFormat}
                         symbolDocument={symbolDocument}
+                        results={results}
                         appearance={b.appearance}
                       />
                     ) : (

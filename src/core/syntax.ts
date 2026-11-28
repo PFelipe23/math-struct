@@ -1,12 +1,32 @@
 import math, { type MathNode } from "mathjs/lib/browser/math.js";
+import { nativeFunctions } from "./nativeFunctions";
 
 export const identifier = /^[\p{L}][\p{L}\p{N}\p{M}_]*$/u;
-const units = new Set(
-  "mm cm dm m km in ft mm2 cm2 m2 mm3 cm3 m3 kg g mg N kN MN kgf tf Pa kPa MPa GPa psi s ms min h Hz rad deg K A V W kW J kJ L l mL".split(
-    " ",
+const unitGroups = [
+  ["Comprimento", "mm cm dm m km in ft"],
+  ["Área", "mm2 cm2 m2"],
+  ["Volume", "mm3 cm3 m3 L l mL"],
+  ["Massa", "kg g mg"],
+  ["Força", "N kN MN kgf tf"],
+  ["Pressão ou tensão", "Pa kPa MPa GPa psi"],
+  ["Tempo", "s ms min h"],
+  ["Frequência", "Hz"],
+  ["Ângulo", "rad deg"],
+  ["Temperatura", "K"],
+  ["Corrente elétrica", "A"],
+  ["Tensão elétrica", "V"],
+  ["Potência", "W kW"],
+  ["Energia", "J kJ"],
+];
+export const unitsByName: ReadonlyMap<string, string> = new Map(
+  unitGroups.flatMap(([dimension, names]) =>
+    names.split(" ").map((name) => [name, dimension] as const),
   ),
 );
-const listed = [...units].sort((a, b) => b.length - a.length).join("|");
+
+const listed = [...unitsByName.keys()]
+  .sort((a, b) => b.length - a.length)
+  .join("|");
 const unitTerm = `(?:${listed})(?![\\p{L}\\p{N}_])(?:\\s*\\^\\s*-?\\d+)?`;
 const numberLiteral =
   "(?<![\\p{L}\\p{N}_.])(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?";
@@ -18,18 +38,7 @@ const namesOfUnits = new RegExp(
   `(?<![\\p{L}\\p{N}_])(?:${listed})(?![\\p{L}\\p{N}_])`,
   "gu",
 );
-export const builtins = new Set([
-  "sin",
-  "cos",
-  "tan",
-  "abs",
-  "sqrt",
-  "exp",
-  "ln",
-  "log",
-  "min",
-  "max",
-]);
+export const builtins = new Set(nativeFunctions.keys());
 export const constants = new Map([
   ["pi", Math.PI],
   ["e", Math.E],
@@ -105,7 +114,7 @@ export function normal(source: string) {
     .replaceAll(";", ",");
 }
 export function isUnitName(name: string) {
-  return units.has(name);
+  return unitsByName.has(name);
 }
 const trees = new Map<string, { node: MathNode; expression: Syntax }>();
 function parsed(source: string) {

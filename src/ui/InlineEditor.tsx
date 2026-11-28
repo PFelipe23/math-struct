@@ -45,6 +45,7 @@ export function EditorFrame({
   ready = true,
   toggleNotation,
   continueEditing,
+  onEditorKeyDown,
   editorRef,
   onApply,
   onCancel,
@@ -59,6 +60,7 @@ export function EditorFrame({
   ready?: boolean;
   toggleNotation?: () => void;
   continueEditing?: () => void;
+  onEditorKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => boolean;
 }) {
   const [error, setError] = useState("");
   const frame = useRef<HTMLDivElement>(null);
@@ -90,6 +92,11 @@ export function EditorFrame({
       onDoubleClick={(e) => e.stopPropagation()}
       onKeyDownCapture={(e) => {
         if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+        if (onEditorKeyDown?.(e)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         if (
           toggleNotation &&
           e.altKey &&

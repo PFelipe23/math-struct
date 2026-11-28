@@ -9,7 +9,9 @@ import {
 import type { MathfieldElement } from "mathlive";
 import { EditorFrame, type ActiveEditor } from "./InlineEditor";
 import { handleMathSelection } from "./mathSelection";
-import { expressionLatex } from "../core/engine";
+import { expressionLatex, type Result } from "../core/engine";
+import { MathFunctionHelp, MathSuggestions } from "./MathAssistance";
+import { useMathAssistance } from "./useMathAssistance";
 import { SymbolTools } from "./SymbolTools";
 import type { Worksheet, MathAppearance } from "../core/model";
 import { statement, tree } from "../core/syntax";
@@ -72,6 +74,7 @@ export function VisualEditor({
   onNext,
   target,
   symbolDocument,
+  results,
   appearance,
   ...actions
 }: ActiveEditor & {
@@ -79,9 +82,11 @@ export function VisualEditor({
   sourceFormat?: "latex";
   appearance?: MathAppearance;
   symbolDocument?: Worksheet;
+  results: ReadonlyMap<string, Result>;
 }) {
   const host = useRef<HTMLDivElement>(null),
     field = useRef<MathfieldElement | null>(null);
+  const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState(""),
     [ready, setReady] = useState(false);
   const [linear, setLinear] = useState(source),
@@ -94,6 +99,21 @@ export function VisualEditor({
   const rawLatex = useRef(sourceFormat === "latex");
   const draft = useRef(source),
     initialLatex = useRef("");
+  function changeLinear(source: string) {
+    setError("");
+    setLinear(source);
+    setLiveSource(source);
+    onDraft({ source, sourceFormat: undefined });
+  }
+  const assistance = useMathAssistance({
+    mode,
+    field,
+    input,
+    doc: symbolDocument,
+    regionId: target.id,
+    results,
+    onLinear: changeLinear,
+  });
   useEffect(() => {
     if (mode !== "visual") return;
     let active = true;
@@ -125,6 +145,10 @@ export function VisualEditor({
       }
       handleMathSelection(input);
       host.current.replaceChildren(input);
+      // Preserve the worksheet's unit prefix instead of MathLive's circle operator.
+      const shortcuts = { ...input.inlineShortcuts };
+      delete shortcuts["@"];
+      input.inlineShortcuts = shortcuts;
       field.current = input;
       initialLatex.current = input.getValue();
       setReady(true);
@@ -169,6 +193,7 @@ export function VisualEditor({
   }
   function toggle(next: "linear" | "visual") {
     if (mode === next) return;
+    assistance.dismiss();
     try {
       const nextSource = value();
       if (next === "visual" && nextSource.trim())
@@ -185,6 +210,7 @@ export function VisualEditor({
     }
   }
   function changeRole(next: string) {
+    assistance.dismiss();
     // Prepare before touching editor state: an incomplete visual formula must
     // remain intact when it cannot yet be reconstructed with a new role.
     const latex =
@@ -212,6 +238,7 @@ export function VisualEditor({
       read={read}
       toggleNotation={() => toggle(mode === "visual" ? "linear" : "visual")}
       continueEditing={() => onNext?.(mode === "linear")}
+      onEditorKeyDown={assistance.keys}
       notice={error}
       recovery={
         <button type="button" className="text-button" onClick={keepDraft}>
@@ -221,6 +248,14 @@ export function VisualEditor({
       ready={mode === "linear" || ready}
       tools={
         <>
+          <button
+            type="button"
+            title="Sugestões (Ctrl/⌘+Espaço)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={assistance.open}
+          >
+            Sugestões
+          </button>
           {(["visual", "linear"] as const).map((m) => (
             <button
               key={m}
@@ -241,7 +276,9 @@ export function VisualEditor({
           <div
             className="math-host"
             ref={host}
-            onInput={() => {
+            onPointerDown={assistance.dismiss}
+            onInput={(event) => {
+              assistance.refresh(event.nativeEvent as InputEvent);
               setError("");
               const latex = field.current?.getValue() ?? "";
               try {
@@ -286,18 +323,41 @@ export function VisualEditor({
       ) : (
         <input
           autoFocus
+          ref={input}
+          onPointerDown={assistance.dismiss}
           className="source-input"
           aria-label="Entrada linear"
           value={linear}
           maxLength={1200}
           onChange={(e) => {
-            setError("");
-            setLinear(e.target.value);
-            setLiveSource(e.target.value);
-            onDraft({ source: e.target.value, sourceFormat: undefined });
+            changeLinear(e.target.value);
+            assistance.refresh(e.nativeEvent as InputEvent);
           }}
         />
       )}
+      {assistance.request &&
+        (assistance.request.help ? (
+          <MathFunctionHelp
+            id={assistance.listId + "-help"}
+            item={assistance.request.items[assistance.request.active]}
+            allowExample={!assistance.request.target.existingCall}
+            onClose={assistance.closeHelp}
+            onInsert={(example) =>
+              assistance.choose(
+                assistance.request!.items[assistance.request!.active],
+                example,
+              )
+            }
+          />
+        ) : (
+          <MathSuggestions
+            id={assistance.listId}
+            items={assistance.request.items}
+            active={assistance.request.active}
+            onChoose={(item) => assistance.choose(item)}
+            onHelp={() => assistance.showHelp()}
+          />
+        ))}
       <SymbolTools
         source={liveSource}
         doc={symbolDocument}

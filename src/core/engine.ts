@@ -512,13 +512,23 @@ function recordError(result: Result, error: unknown, regionId: string) {
     };
   }
 }
-function definitionName(b: Equation) {
-  if (b.sourceFormat !== "latex") return statement(b.source).name;
+export function equationDeclaration(
+  b: Pick<Equation, "source" | "sourceFormat">,
+) {
+  if (b.sourceFormat !== "latex") return statement(b.source);
   // A partial visual redefinition still shadows the previous value of that name.
   const at = /\\coloneqq?\b|:=/.exec(b.source);
-  return at
-    ? statement(fromLatex(b.source.slice(0, at.index)) + " :=").name
-    : "";
+  if (!at) return null;
+  const left = b.source.slice(0, at.index);
+  // A style group can wrap the entire formula, including the assignment.
+  let open = 0;
+  for (const match of left.matchAll(/\\.|[{}]/g)) {
+    if (match[0] === "{") open++;
+    if (match[0] === "}") open--;
+  }
+  return statement(
+    fromLatex(left + "}".repeat(Math.max(0, open)), true) + " :=",
+  );
 }
 function equation(b: Equation, scope: Scope): Result {
   const result: Result = {
@@ -530,7 +540,7 @@ function equation(b: Equation, scope: Scope): Result {
   let name = "";
   try {
     if (b.sourceFormat === "latex") {
-      name = definitionName(b);
+      name = equationDeclaration(b)?.name ?? "";
       tree(statement(fromLatex(b.source)).body);
       throw new Error(
         "Confirme o rascunho no editor matemático para calcular.",
@@ -634,7 +644,7 @@ export function calculate({ blocks }: Pick<Worksheet, "blocks">) {
   for (const b of regions)
     if (b.kind === "equation") {
       try {
-        const name = definitionName(b);
+        const name = equationDeclaration(b)?.name ?? "";
         if (name && !scope.has(name))
           scope.set(name, { id: b.id, pending: true });
       } catch {
