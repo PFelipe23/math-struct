@@ -296,6 +296,9 @@ test("recupera o rascunho da v0.1 e passa a recuperar a revisão v2", async ({
   await expect(page.locator(".editor-paper h1")).toHaveText(
     "Entradas revisadas",
   );
+  await expect(page.locator(".draft-status")).toHaveText(
+    "Rascunho salvo neste dispositivo",
+  );
   await page.reload();
   await page.getByRole("button", { name: "Páginas", exact: true }).click();
   await expect(page.locator(".editor-paper h1")).toHaveText(

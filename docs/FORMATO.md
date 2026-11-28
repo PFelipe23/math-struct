@@ -34,7 +34,7 @@ Na versão 1, cada página guardava sua própria lista `pages[i].blocks` e as co
 2. Copie as regiões para `blocks`. Conserve `id`, `x`, `w`, expressões, unidades, rótulos e alvos dos vínculos. A posição vertical passa a ser `yDocumento = startY + yAntigo`.
 3. Para reproduzir a folha antiga, use seu título, selecione as regiões da faixa e desenhe cada uma em `(x, yDocumento − startY)` dentro do corpo. O corpo lógico tem 682 × 902 px e começa a 56 px da esquerda e 135 px do topo de uma folha de 794 × 1123 px. Assim, uma região em `y = 120` na segunda página passa a `y = 1243` no documento e volta a `120` ao ser impressa.
 
-Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar como** permite escolher uma cópia. O rascunho automático da versão 2 usa uma chave própria. Na primeira abertura, o aplicativo também consegue recuperar o rascunho da v0.1. [Arquivo de duas páginas usado no teste de migração](../tests/fixtures/v1-duas-paginas.mathstruct)
+Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar como** permite escolher uma cópia. Os rascunhos automáticos usam IndexedDB, separados do arquivo portátil. Na primeira abertura, rascunhos válidos das chaves antigas de localStorage v1/v2 são importados sem apagar a origem. As revisões são identificadas por `documentId`, data, tamanho e identidade da janela, com gravação e retenção atômicas. O catálogo de recuperação não faz parte do formato `.mathstruct`. [Arquivo de duas páginas usado no teste de migração](../tests/fixtures/v1-duas-paginas.mathstruct)
 
 ## Regiões
 

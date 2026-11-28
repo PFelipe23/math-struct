@@ -65,7 +65,19 @@ O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra 
 - Uma unidade junto a um valor, como `3 m`, é identificada na expressão. Use `@m` para escrever a unidade explicitamente em uma expressão onde `m` também é um nome de variável. O editor visual aceita um subconjunto de LaTeX para frações, potências, raízes, nomes, letras gregas e funções.
 - O motor percorre as regiões por posição vertical e horizontal no documento. Uma redefinição vale da sua posição em diante. Cada função conserva as definições disponíveis na sua criação. Um erro de cálculo invalida seus consumidores. O vínculo exibe o resultado de uma região específica após a avaliação da memória.
 - O gráfico XY avalia 81 amostras, incluindo os extremos. Pontos sem valor real interrompem o traçado. Em funções com polos, escolha intervalos contínuos. A amostragem desta versão é uniforme.
-- Um rascunho é mantido no armazenamento local do navegador ou do aplicativo. O rodapé informa quando esse armazenamento se esgota. O arquivo salvo é a cópia portátil da memória.
+- Rascunhos automáticos são gravados no IndexedDB do navegador ou aplicativo, separados dos arquivos `.mathstruct`. O rodapé confirma quando a transação terminou; **Arquivo → Rascunhos e revisões…** permite recuperar versões anteriores com data e tamanho. Um arquivo salvo explicitamente continua sendo a cópia portátil.
+
+## Rascunhos e recuperação local
+
+Após confirmar uma alteração na folha, a gravação automática aguarda uma pausa de 250 ms e conserva as cinco últimas revisões confirmadas de cada documento. Metadados e conteúdo são atualizados na mesma transação IndexedDB; uma interrupção ou falha de quota não remove a revisão válida anterior. O aplicativo tenta iniciar a gravação pendente quando a janela é ocultada ou fechada, mas um encerramento abrupto pode perder alterações que ainda não receberam a confirmação no rodapé.
+
+Na inicialização, a última revisão válida da memória usada pela janela é aberta como ponto de partida. O painel **Rascunhos locais e revisões anteriores** apresenta a escolha de revisão; ele também está disponível no menu **Arquivo**. Recuperar uma revisão abre um rascunho, sem escrever no arquivo original. Use **Salvar** ou **Salvar como** para produzir o arquivo portátil. O painel distingue revisões automáticas, importações antigas, revisões concorrentes e a data do último salvamento explícito registrado.
+
+Os rascunhos válidos antigos de localStorage (v1 e v2) são importados uma única vez por conteúdo; as chaves antigas são preservadas. Dados grandes novos ficam apenas no IndexedDB. Ao abrir um documento diferente, a revisão pendente é encaminhada para gravação antes da troca. O arquivo portátil mantém o limite de 16 MiB existente.
+
+Duas janelas usam controle de revisão dentro da transação. Uma janela não troca automaticamente o conteúdo em edição quando outra grava. Se ambas alterarem a mesma memória, a versão concorrente é preservada em um ramo separado e a gravação automática daquela janela é pausada. **Salvar uma cópia** gera outra identidade de documento; recuperar uma revisão permite retomá-la deliberadamente. Além das cinco revisões normais, a última versão concorrente de cada janela é mantida. As janelas também notificam novas revisões quando BroadcastChannel está disponível; a proteção transacional independe desse canal.
+
+Se IndexedDB ou a quota não estiverem disponíveis, o aviso permite salvar uma cópia pelo fluxo normal e tentar a gravação local novamente. O aplicativo não substitui nem remove arquivos salvos por causa de uma falha de rascunho. Armazenamento local pode ser removido pelo navegador ou pelo usuário: mantenha também arquivos explícitos.
 
 ## Desktop e distribuição
 

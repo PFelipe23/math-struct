@@ -1330,3 +1330,16 @@ kbd {
 .layout-guide.horizontal::before { content: ""; position: absolute; top: 3px; left: 0; width: 100%; border-top: 1px dashed #149ab0; }
 /* Keep canvas adornments above regions but below mobile navigation panels. */
 .stage { isolation: isolate; }
+
+.draft-recovery { flex: none; padding: 12px 18px; background: #f6f4fc; border-bottom: 1px solid #d9d2eb; max-height: 34vh; overflow: auto; font-size: 11px; }
+.draft-recovery-title { display: flex; align-items: center; justify-content: space-between; }
+.draft-recovery p { margin: 5px 0; color: var(--muted); }
+.draft-revisions { max-height: 130px; overflow: auto; margin: 7px 0; }
+.draft-revisions label { display: flex; align-items: flex-start; gap: 8px; padding: 6px; border-bottom: 1px solid #e4dff0; }
+.draft-revisions small { display: block; color: var(--muted); margin-top: 2px; }
+.draft-recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.draft-recovery-actions button, .draft-warning button { border: 1px solid var(--line); font-size: 11px; padding: 5px 8px; background: white; }
+.draft-warning { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #fff5dd; border-bottom: 1px solid #e2c98d; font-size: 11px; flex-wrap: wrap; }
+.draft-warning span { flex: 1; min-width: 200px; }
+@media print { .draft-warning, .draft-recovery { display: none !important; } }
+.draft-revisions label span { min-width: 0; overflow-wrap: anywhere; }

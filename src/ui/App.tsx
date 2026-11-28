@@ -103,6 +103,7 @@ import {
   topLeft,
   writeRegions,
 } from "./regionClipboard";
+import { DraftRecovery } from "./DraftRecovery";
 import { useDocument } from "./useDocument";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
@@ -128,7 +129,7 @@ function isEditorEvent(e: Event) {
     );
 }
 export function App() {
-  const { history, dispatch, edit, draftStatus } = useDocument(),
+  const { history, dispatch, edit, draftStatus, drafts } = useDocument(),
     doc = history.doc;
   const [pageId, setPageId] = useState(doc.print.breaks[0].id),
     [selectionIds, setSelectionIds] = useState<string[]>([]),
@@ -152,7 +153,10 @@ export function App() {
     [mark, setMark] = useState<Point | null>(null);
   const editor = editSession?.target;
   function setEditor(target: EditTarget | null) {
-    if (target) setHand(false);
+    if (target) {
+      drafts.noteInteraction();
+      setHand(false);
+    }
     setEditSession(target ? { target, values: {} } : null);
   }
   const [zoom, setZoom] = useState(1),
@@ -358,7 +362,11 @@ export function App() {
         ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
     );
   }
-  function reset(next: Worksheet, location: string | null = null) {
+  function reset(
+    next: Worksheet,
+    location: string | null = null,
+    recovered = false,
+  ) {
     cancelPendingInspector();
     session.current++;
     setFree(true);
@@ -367,7 +375,8 @@ export function App() {
     setGuides([]);
     setSpacePreview(null);
     dispatch({ type: "reset", doc: next });
-    saved.current = next;
+    saved.current = recovered ? { ...next } : next;
+    drafts.setRecoveryOpen(false);
     path.current = location;
     setPageId(next.print.breaks[0].id);
     setSelection("");
@@ -704,6 +713,7 @@ export function App() {
         path.current = reply.path;
         saved.current = snapshot;
         if (asCopy) dispatch({ type: "saveAs", source, copy: snapshot });
+        await drafts.markSaved(snapshot);
         setNotice("Arquivo .mathstruct salvo.");
       }
     } catch (e) {
@@ -1099,6 +1109,14 @@ export function App() {
                 <BookOpen />
                 Abrir exemplo…
               </button>
+              <button
+                onClick={() => {
+                  setFileMenu(false);
+                  void drafts.show();
+                }}
+              >
+                Rascunhos e revisões…
+              </button>
               <button onClick={print}>
                 <Printer />
                 Imprimir / PDF
@@ -1164,6 +1182,27 @@ export function App() {
           </button>
         </div>
       </nav>
+      {drafts.warning && (
+        <section className="draft-warning" aria-label="Aviso de rascunho">
+          <span>{drafts.warning}</span>
+          <button onClick={() => void save(true)}>Salvar uma cópia</button>
+          <button onClick={() => void drafts.show()}>Revisar rascunhos</button>
+          <button onClick={drafts.retry}>Tentar gravar novamente</button>
+        </section>
+      )}
+      {drafts.recoveryOpen && (
+        <DraftRecovery
+          catalog={drafts.catalog}
+          onClose={() => drafts.setRecoveryOpen(false)}
+          onRecover={async (id) => {
+            const recovered = await drafts.read(id);
+            replace(() => {
+              drafts.resume(recovered.doc.documentId, recovered.headId);
+              reset(recovered.doc, null, true);
+            });
+          }}
+        />
+      )}
       <main className="workspace">
         {side && (
           <aside className="sidebar">
@@ -1671,7 +1710,8 @@ export function App() {
               <>
                 <p>
                   Há alterações desde o último arquivo salvo. Ao trocar de
-                  documento, o novo rascunho ocupará o lugar do atual.
+                  documento, a edição atual continuará disponível nas revisões
+                  locais se a gravação automática tiver sido concluída.
                 </p>
                 <div className="dialog-actions">
                   <button onClick={() => setModal(null)}>

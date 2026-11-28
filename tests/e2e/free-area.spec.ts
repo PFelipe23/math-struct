@@ -1,13 +1,10 @@
+import { draft } from "./draft";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { blank, createBlock, type Worksheet } from "../../src/core/model";
 
 const stage = (page: Page) => page.locator(".free-stage");
 const navigator = (page: Page) => page.locator(".outline-list");
-const draft = (page: Page): Promise<Worksheet> =>
-  page.evaluate(() =>
-    JSON.parse(localStorage.getItem("openstruct.mathstruct.v2.draft")!),
-  );
 
 async function newFile(page: Page) {
   await page.getByRole("button", { name: "Arquivo", exact: true }).click();
