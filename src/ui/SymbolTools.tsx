@@ -1,3 +1,4 @@
+import { resolveUnits } from "../core/units";
 import { useMemo, useState } from "react";
 import { calculate, type SymbolUse } from "../core/engine";
 import type { Worksheet } from "../core/model";
@@ -98,7 +99,8 @@ export function SymbolTools({
   const [open, setOpen] = useState(false),
     [which, setWhich] = useState("0"),
     [error, setError] = useState("");
-  const tokens = useMemo(() => symbolTokens(source), [source]);
+  const { names } = resolveUnits(doc?.customUnits);
+  const tokens = useMemo(() => symbolTokens(source, names), [source, names]);
   const token = tokens[Number(which)] ?? tokens[0];
   const uses = useMemo(() => {
     if (!open || !doc) return [];
@@ -162,6 +164,7 @@ export function SymbolTools({
                       token,
                       e.target.value as
                         "auto" | "variable" | "unit" | "constant",
+                      names,
                     ),
                   );
                   setError("");
@@ -177,7 +180,7 @@ export function SymbolTools({
               >
                 Variável explícita
               </option>
-              <option value="unit" disabled={!token || !isUnitName(token.name)}>
+              <option value="unit" disabled={!token || (!isUnitName(token.name) && !names.has(token.name))}>
                 Unidade explícita
               </option>
               <option

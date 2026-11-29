@@ -136,10 +136,7 @@ export function fromLatex(latex: string, semantic = false): string {
       return "_" + name;
     }
     if (c !== "\\") return c;
-    if (s[i] === "_") {
-      i++;
-      return "_";
-    }
+    if (s[i] === "_" || s[i] === "$") return s[i++];
     const cmd = /^[A-Za-z]+/.exec(s.slice(i))?.[0];
     if (!cmd) throw new Error("Comando LaTeX não reconhecido.");
     i += cmd.length;

@@ -98,11 +98,12 @@ function cycleFrom(
 
 export function circularDefinitions(
   globals: ReadonlyMap<string, Declaration>,
+  unitNames?: ReadonlySet<string>,
 ) {
   const edges = new Map<string, Set<string>>();
   for (const [name, { block, header }] of globals) {
     if (block.sourceFormat === "latex") continue;
-    const syntax = formulaSyntax(block.source);
+    const syntax = formulaSyntax(block.source, unitNames);
     if (!syntax) continue;
     const found = new Set<string>();
     dependencies(syntax.expression, globals, header.params ?? [], found);

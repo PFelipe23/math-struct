@@ -162,6 +162,20 @@ Em **Apresentação matemática**, no inspetor, escolha fonte serifada/sem serif
 
 Um [exemplo de variáveis, unidades, constantes e apresentação](../examples/simbolos.mathstruct) pode ser aberto diretamente no aplicativo.
 
+## Sugestões e ajuda de funções
+
+Ao digitar um prefixo, a lista mostra nomes que podem completá-lo nas duas notações. Use **Ctrl/⌘+Espaço** ou **Sugestões** para consultar a lista inteira ou um nome já completo. **↑/↓** percorrem as opções, **Enter** insere a opção selecionada e **Esc** fecha a lista. **Ctrl/⌘+Enter** continua confirmando a fórmula diretamente.
+
+As variáveis e funções vêm das definições válidas anteriores na ordem de cálculo. A lista mostra a redefinição em vigor com seu rótulo e valor ou assinatura. No corpo de uma função, os parâmetros locais têm prioridade. Use `@` para buscar apenas unidades e `$` para buscar apenas variáveis e parâmetros. A escolha de uma unidade insere a forma explícita `@nome`.
+
+Com uma função nativa selecionada na lista, pressione **F1** para abrir a ajuda offline. A ajuda inclui assinatura, ordem dos argumentos, domínio, unidades e um exemplo que pode ser inserido na fórmula. **Inserir modelo** posiciona o cursor no primeiro argumento. **Esc** ou **Voltar à fórmula** restauram a seleção e o texto em edição. Se já houver uma chamada com parênteses, a conclusão completa apenas o nome e preserva os argumentos.
+
+## Unidades do documento
+
+Em **Arquivo → Unidades do documento**, cadastre um símbolo, um fator positivo e sua referência. Por exemplo, para `uFrc = 2 kN`, informe `uFrc`, `2` e `kN`. Use `3 uFrc` ou `3*@uFrc` para obter 6 kN. Em outra equação, `10 kN` com **Unidade de saída** `uFrc` exibe 5 uFrc. A lista de sugestões e sua ajuda por **F1** mostram o fator, a referência e a dimensão.
+
+Referências podem ser compostas, como `N/mm²`, e usar outras unidades do cadastro em qualquer ordem. O painel aponta símbolos reservados ou repetidos, referências ausentes, ciclos e escalas inválidas. As unidades válidas continuam disponíveis. O cadastro guarda escalas proporcionais. Para temperaturas com deslocamento use as escalas já disponíveis no editor. Uma conversão incompatível mostra a dimensão calculada e a pedida na saída. A definição física permanece disponível para outras equações. Por exemplo, uma tensão de 4 MPa também vale 4 N/mm² e não pode ser exibida em metros.
+
 ## Retomar uma expressão incompleta
 
 Ao aplicar uma fórmula incompleta ou uma construção ainda sem representação, o editor indica o problema e oferece **Guardar rascunho**. Use essa ação e salve a memória. Ao reabrir, um duplo clique recupera a entrada linear original ou a estrutura do MathLive, inclusive o espaço vazio de uma fração. Complete a expressão e pressione **Enter** para recalcular. As regiões independentes continuam disponíveis durante a correção.

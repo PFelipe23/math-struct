@@ -10,6 +10,7 @@ O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2.
 | `documentId` | Identifica a memória de origem de uma seleção. Arquivos antigos recebem um ID na abertura, registrado ao salvar. **Salvar como** cria uma memória com ID próprio |
 | `title` | Nome da memória, usado no arquivo sugerido e no rodapé |
 | `indexBase` | Origem dos índices da memória. Aceita os inteiros `0` e `1`. Arquivos sem o campo usam `1` |
+| `customUnits` | Cadastro opcional de até 64 unidades, com `symbol`, `factor` e `reference`. |
 | `blocks` | Lista única de regiões do documento |
 | `block.id`, `kind`, `label` | Identidade estável, tipo e descrição da região |
 | `block.x`, `block.y`, `block.w` | Coordenadas do canto superior esquerdo e largura em pixels lógicos. A origem `(0, 0)` corresponde ao início da área de conteúdo da primeira folha |
@@ -80,6 +81,10 @@ A fonte preserva as escolhas explícitas `@nome` (unidade) e `$nome` (variável/
 Os metadados `\htmlData{ms-role=unit}{...}` e `\htmlData{ms-role=variable}{...}` preservam a escolha na notação visual e em rascunhos LaTeX. Na volta à fonte linear, restituem `@` e `$`. Fonte, peso, cor e tamanho não decidem esses papéis no editor atual. Os nomes usam NFC e as equivalências gregas da [gramática](GRAMATICA.md); IDs de regiões continuam opacos e inalterados.
 
 A propriedade opcional `appearance` de uma equação aceita `font` (`serif` ou `sans-serif`), `size` (10–48 px), `color` (hexadecimal `#RRGGBB`) e `bold` (booleano). Nenhum desses campos renomeia o símbolo ou muda o cálculo. O leitor valida os valores e preserva a ausência dos campos em arquivos anteriores.
+
+## Cadastro de unidades
+
+`customUnits` pode conter, por exemplo, `[{ "symbol": "uFrc", "factor": 2, "reference": "kN" }]`. O leitor valida a estrutura. Ao calcular, cada memória resolve os símbolos, fatores e dimensões separadamente. Referências seguem os mesmos produtos, quocientes e potências das unidades de saída. Entradas com erros semânticos são guardadas para correção e não participam do cálculo. Um símbolo reconhecido num literal como `3 uFrc` é registrado como unidade em `syntax.expression`.
 
 ## Exemplo mínimo
 

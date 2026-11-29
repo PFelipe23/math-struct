@@ -1436,6 +1436,22 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
 
 .scratch-label { display: table; margin-bottom: 3px; padding: 1px 5px; border: 1px dashed currentColor; border-radius: 3px; color: #605075; font-size: 10px; }
 
+.math-assistance {
+  margin-top: 6px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  font: 11px/1.45 "Inter Variable", sans-serif;
+}
+.math-assistance ul { list-style: none; padding: 0; margin: 0; max-height: 150px; overflow: auto; }
+.math-assistance li { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 4px 6px; border-radius: 3px; cursor: pointer; }
+.math-assistance li[aria-selected="true"] { background: #eee8fa; }
+.math-assistance li span, .math-assistance li small { color: var(--muted); }
+.math-assistance li small { flex-basis: 100%; font-size: inherit; overflow-wrap: anywhere; }
+.math-assistance p, .math-assistance h4 { margin: 4px 2px; }
+.math-function-help .inline-tools { margin-top: 6px; flex-wrap: wrap; }
+
 .print-diagnostics { padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
 .print-diagnostics h3 { margin: 0 0 8px; font-size: 1rem; }
 .print-diagnostics label { display: grid; gap: 4px; margin-bottom: 8px; }
@@ -1505,4 +1521,13 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
   display: block;
   font-size: 11px;
   margin-bottom: 4px;
+}
+
+.unit-settings-rows { display: grid; gap: 8px; max-height: 45vh; overflow: auto; margin: 10px 0; }
+.unit-settings-rows fieldset { display: grid; grid-template-columns: 1fr 0.7fr 1.3fr auto; gap: 6px; border: 1px solid var(--line); border-radius: 5px; min-width: 0; }
+.unit-settings-rows .field { min-width: 0; margin: 0; }
+.unit-settings-rows input { min-width: 0; width: 100%; }
+.unit-settings-rows small { grid-column: 1 / -1; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .unit-settings-rows fieldset { grid-template-columns: 1fr 1fr; }
 }
