@@ -34,6 +34,7 @@ const words = new Map(
     lor: " || ",
     vee: " || ",
     neg: " not ",
+    in: " ∈ ",
     lnot: " not ",
     sin: "sin",
     cos: "cos",
@@ -117,6 +118,39 @@ export function fromLatex(latex: string, semantic = false): string {
     }
     throw new Error("Matriz incompleta.");
   }
+  function readSum(depth: number) {
+    let lower: string | undefined;
+    let upper: string | undefined;
+    while (i < s.length) {
+      if (s[i] === " ") {
+        i++;
+        continue;
+      }
+      const limits = /^\\(?:no)?limits\b/.exec(s.slice(i));
+      if (limits) i += limits[0].length;
+      else if (s[i] === "_" && lower === undefined) {
+        i++;
+        lower = group(depth);
+      } else if (s[i] === "^" && upper === undefined) {
+        i++;
+        upper = group(depth);
+      } else break;
+    }
+    let body: string;
+    if (s[i] === "(") {
+      i++;
+      body = read(false, depth + 1, undefined, true);
+    } else if (s[i] === "{") body = group(depth);
+    else throw new Error("Escreva a parcela do somatório entre parênteses.");
+    if (!body.trim()) throw new Error("Informe a parcela do somatório.");
+    if (lower === undefined && upper === undefined) return `somatorio{${body}}`;
+    const over = /^(.*?)∈(.+)$/s.exec(lower ?? "");
+    if (over && upper === undefined) return `somatorio{${over[1]}; ${over[2]}; ${body}}`;
+    const bounds = /^(.*?)=(.+?)(?:;\s*Delta\s*=(.+))?$/s.exec(lower ?? "");
+    if (!bounds || upper === undefined)
+      throw new Error("Informe o índice, o início e o limite do somatório.");
+    return `somatorio{${bounds[1]}; ${bounds[2]}; ${bounds[3] ?? "1"}; ${upper}; ${body}}`;
+  }
   function group(depth: number): string {
     while (s[i] === " ") i++;
     if (i >= s.length || s[i] === "}") throw new Error("Expressão incompleta.");
@@ -136,10 +170,7 @@ export function fromLatex(latex: string, semantic = false): string {
       return "_" + name;
     }
     if (c !== "\\") return c;
-    if (s[i] === "_") {
-      i++;
-      return "_";
-    }
+    if (s[i] === "_" || s[i] === "{" || s[i] === "}") return s[i++];
     const cmd = /^[A-Za-z]+/.exec(s.slice(i))?.[0];
     if (!cmd) throw new Error("Comando LaTeX não reconhecido.");
     i += cmd.length;
@@ -149,6 +180,7 @@ export function fromLatex(latex: string, semantic = false): string {
         b = group(depth);
       return (adjacent ? " * " : "") + "((" + a + ")/(" + b + "))";
     }
+    if (cmd === "sum") return (adjacent ? " * " : "") + readSum(depth);
     if (cmd === "sqrt") {
       if (s.slice(i).trimStart().startsWith("["))
         throw new Error(
@@ -249,19 +281,30 @@ export function fromLatex(latex: string, semantic = false): string {
     if (word !== undefined) return word;
     throw new Error("Comando LaTeX ainda não suportado: \\" + cmd + ".");
   }
-  function read(braced: boolean, depth: number, cellEnd?: string): string {
+  function read(
+    braced: boolean,
+    depth: number,
+    cellEnd?: string,
+    parenthesized = false,
+  ): string {
+    if (depth > 64) throw new Error("Expressão muito profunda.");
     let out = "";
     while (i < s.length) {
       if (cellEnd && (s[i] === "&" || s.startsWith(rowEnd, i) || s.startsWith(cellEnd, i)))
         return out;
       const c = s[i++];
+      if (parenthesized && c === ")") return out;
+      if (parenthesized && c === "(") {
+        out += "(" + read(false, depth + 1, undefined, true) + ")";
+        continue;
+      }
       if (c === "}") {
         if (!braced) throw new Error("Chaves desequilibradas.");
         return out;
       }
       out += atom(c, depth, out);
     }
-    if (braced) throw new Error("Expressão incompleta.");
+    if (braced || parenthesized) throw new Error("Expressão incompleta.");
     return out;
   }
   const linear = read(false, 0)

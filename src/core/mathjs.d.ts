@@ -17,6 +17,7 @@ declare module "mathjs/lib/browser/math.js" {
     args?: MathNode[];
     content?: MathNode;
     piecewise?: boolean;
+    iteration?: import("./iteration").IterationName;
     items?: MathNode[];
     object?: MathNode;
     index?: { dimensions: MathNode[]; dotNotation: boolean };
