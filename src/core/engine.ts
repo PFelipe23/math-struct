@@ -1722,34 +1722,49 @@ function tableResult(id: string, error?: string, table?: TableData): Result {
   };
 }
 
+export function tableColumnValues(
+  unitText: string,
+  cells: readonly string[],
+  units: UnitRegistry,
+) {
+  let row: number | undefined;
+  try {
+    const requested = unitText.trim();
+    const unit = thermalUnit(thermalNotation(requested));
+    const scale = requested && !unit ? unitScale(requested, units.lookup) : 1;
+    const values = cells.map((cell, index) => {
+      row = index;
+      const problem = cellIssue(cell);
+      if (problem) throw new Error(problem);
+      const number = tableNumber(cell)!;
+      const value = unit ? temperatureAt(number, unit) : finite(math.multiply(number, scale));
+      if (number !== 0 && unit?.kind !== "absolute" && baseCoordinate(value) === 0)
+        throw new Error("O valor é menor que a faixa numérica para esta unidade.");
+      return value;
+    });
+    return { values } as const;
+  } catch (cause) {
+    return { issue: { row, message: message(cause) } } as const;
+  }
+}
+
 function tableScope(regions: readonly Block[], units: UnitRegistry, results?: Map<string, Result>) {
   const scope = Object.assign(new Map<string, Binding>(), { units });
   for (const table of regions) {
     if (table.kind !== "table" || table.mode !== "input") continue;
     let firstError: string | undefined;
     table.columns.forEach((column, j) => {
-      let location = "Coluna " + (j + 1) + (column.title ? " (" + column.title + ")" : "");
+      const parsed = tableColumnValues(column.unit, table.rows.map((row) => row[j]), units);
       let binding: Binding;
-      try {
-        const unit = thermalUnit(thermalNotation(column.unit.trim()));
-        const requested = column.unit.trim();
-        const scale = requested && !unit ? unitScale(requested, units.lookup) : 1;
-        const elements = table.rows.map((row, i) => {
-          location = cellAddress({ row: i, column: j }) + (column.title ? " (" + column.title + ")" : "");
-          const problem = cellIssue(row[j]);
-          if (problem) throw new Error(problem);
-          const number = tableNumber(row[j])!;
-          const value = unit ? temperatureAt(number, unit) : finite(math.multiply(number, scale));
-          if (number !== 0 && unit?.kind !== "absolute" && baseCoordinate(value) === 0)
-            throw new Error("O valor é menor que a faixa numérica para esta unidade.");
-          return value;
-        });
-        binding = { id: table.id, value: vector(elements) };
-      } catch (cause) {
-        const error = location + ". " + message(cause);
+      if (parsed.issue) {
+        const { row, message } = parsed.issue;
+        const location = row === undefined
+          ? "Coluna " + (j + 1)
+          : cellAddress({ row, column: j });
+        const error = location + (column.title ? " (" + column.title + ")" : "") + ". " + message;
         firstError ??= error;
         binding = { id: table.id, error, diagnostic: { regionId: table.id, message: error } };
-      }
+      } else binding = { id: table.id, value: vector(parsed.values) };
       scope.set(TABLE_FUNCTION + ":" + column.id, binding);
     });
     results?.set(table.id, tableResult(table.id, firstError));

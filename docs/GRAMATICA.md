@@ -165,6 +165,23 @@ Use **Tab**, **Enter** e as setas para percorrer as células. **Shift** com as s
 
 No inspetor, escolha **Origem dos dados → Resultado de equação** e vincule uma equação. **Ver resultados** mostra os valores calculados em uma grade de leitura. Use as setas ao lado da contagem de linhas para percorrer a tabela. **Selecionar toda a tabela** inclui as linhas fora da janela na cópia. A folha e a prévia de impressão mostram até as quatro primeiras linhas e indicam a contagem total. Cada tabela de entrada admite até 1.000 linhas e 20 colunas.
 
+### Importar e exportar CSV
+
+Em **Editar tabela**, escolha **Importar CSV**. O padrão é ponto e vírgula entre campos, vírgula decimal e primeira linha como cabeçalho. Também é possível usar vírgula ou tabulação como delimitador e ponto decimal. O leitor aceita UTF-8 com ou sem BOM, quebras de linha de Windows e Linux e campos entre aspas. Dentro de um campo entre aspas, duplique cada aspa literal.
+
+Associe as unidades nas colunas da prévia. Um erro nos dados indica a linha e a coluna. Um arquivo que não é UTF-8 é rejeitado antes da prévia. A tabela muda apenas ao confirmar em **Aplicar importação**. Os identificadores das colunas que permanecem na mesma posição são conservados. **Desfazer** restaura a tabela anterior.
+
+Em uma tabela de entrada ou de resultado, selecione o retângulo com **Shift** e as setas. **Exportar CSV** mostra o intervalo escolhido. **Gravar CSV** leva apenas as linhas e colunas selecionadas, na mesma ordem, com os cabeçalhos e todos os dígitos das células. O arquivo é gravado em UTF-8 com BOM e quebras CRLF.
+
+Se houver unidades, o arquivo inclui um registro de unidades logo após o cabeçalho. O primeiro campo começa com `#unidades:` e contém a unidade da primeira coluna. Cada campo seguinte contém a unidade da coluna correspondente. A importação reconhece esse registro e preenche as unidades da prévia. Neste exemplo há duas colunas e duas linhas de dados.
+
+```text
+"Deslocamento; medição";Força
+#unidades:mm;kN
+0;0
+2,5;12,5
+```
+
 ## Consultar e escolher o papel de um símbolo
 
 O inspetor lista **Símbolos da expressão**, com o papel de cada nome e acesso à definição efetivamente usada. Distingue variável, parâmetro local, função da memória, função nativa, unidade, constante e nome ainda indisponível. Uma função conserva as origens capturadas no ponto de sua definição; se duas versões de um nome participam do resultado, ambas aparecem na consulta.
