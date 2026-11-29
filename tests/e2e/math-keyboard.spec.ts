@@ -149,6 +149,30 @@ test("amplia operando, denominador e fração, envolve e substitui com undo loca
   await expect(block).toBeFocused();
 });
 
+test("desfazer e pressionar Escape não é interceptado por sugestões antigas", async ({ page }) => {
+  await open(page, "(a+b)/(c+d)");
+  const block = page.locator('.editor-paper [data-region="formula"]');
+  await block.press("Enter");
+  await at(page, "d");
+  await page.keyboard.press("Alt+ArrowUp");
+  await page.keyboard.press("Alt+ArrowUp");
+  await page.keyboard.type("k");
+  await expect(page.getByRole("listbox", { name: "Sugestões de matemática" }))
+    .toContainText("@kN");
+  const restored = await math(page).evaluate((el) => {
+    const field = el as MathfieldElement;
+    field.executeCommand("undo");
+    const value = field.getValue();
+    // MathLive can deliver the previous insertText before its delayed historyUndo.
+    field.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: "k", bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+    return value;
+  });
+  expect(restored).toBe("\\frac{a+b}{c+d}");
+  await expect(block).toBeFocused();
+  await expect(math(page)).toHaveCount(0);
+});
+
 test("setas e Backspace permanecem na fórmula com fração, expoente e índice", async ({
   page,
 }) => {
