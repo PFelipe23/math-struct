@@ -71,7 +71,7 @@ Na prévia de **Exportar PDF**, escolha todo o conteúdo ou delimite um retângu
 
 Informe uma coordenada **Y** para inserir uma quebra. Selecione uma quebra existente para movê-la ou removê-la. Em **Limites**, também é possível arrastar a linha (Esc cancela) ou usar ↑/↓ (Shift: 10 px). Cada gesto entra no histórico e pode ser desfeito/refeito. Estas operações mudam apenas a projeção de impressão: nenhuma região é deslocada. A origem Y=0 é fixa. Os comandos antigos **Subir/Descer/Excluir página**, no inspetor, continuam operando sobre a página e seu conteúdo.
 
-A projeção atual usa as faixas das quebras manuais. Conteúdo além do papel continua disponível em Área livre/Limites; selecionar uma região que ultrapassa a área útil mostra um aviso em Páginas. A paginação automática em ambos os eixos e o ajuste à largura são previstos na MS-37.
+A vista **Páginas** usa as faixas das quebras manuais. Conteúdo além do papel continua disponível em **Área livre** e **Limites**. Ao exportar, a prévia de **Manter 100%** mostra os recortes em ambos os eixos, e **Ajustar à largura** organiza o conteúdo largo em uma coluna.
 
 ### Alinhar, distribuir e ajustar espaço
 
@@ -100,6 +100,9 @@ Para comparar grandezas, use `L == 125 cm`. Para escolher como exibir produtos, 
 - Para resolver uma raiz de `f(x) := x^2 - 2` entre 1 e 2, escreva `r := raiz(f; 1; 2; 1e-10; 100)`. O inspetor mostra separadamente estimativa, erro em `x`, resíduo e convergência. [Bisseção e exemplos com unidades](docs/GRAMATICA.md#encontrar-uma-raiz-em-um-intervalo)
 - Em **Matrizes**, edite as células e ajuste linhas e colunas na folha. Use `transposta(A)`, `A*B`, `linha(A; i)` e `coluna(A; j)` para calcular com a matriz. [Sintaxe, índices e exemplos de matrizes](docs/GRAMATICA.md#editar-matrizes-e-operar-com-linhas-e-colunas)
 - `u := resolverLinear(K; F)` resolve `K*u = F` e devolve uma coluna. Confira o método, o resíduo e o alerta de condicionamento no inspetor e na prévia de impressão. [Sistemas lineares e unidades](docs/GRAMATICA.md#resolver-um-sistema-linear)
+- Em **Intervalos e somatórios**, gere vetores crescentes ou decrescentes, some parcelas com Σ e preencha matrizes por índice. [Intervalos e somatórios](docs/GRAMATICA.md#intervalos-e-somatórios)
+- Em **Editar tabela → Importar CSV**, traga medições com cabeçalhos e unidades. Use **Referência** para levar uma coluna à fórmula e **Exportar CSV** para gravar só o trecho selecionado. [Tabelas de dados e CSV](docs/GRAMATICA.md#tabelas-de-dados)
+- Use **Arquivo → Unidades do documento** para cadastrar escalas próprias. No editor, **Sugestões** completa símbolos e funções disponíveis. Pressione **F1** sobre uma função nativa selecionada para ver a ajuda offline. [Sugestões e ajuda](docs/GRAMATICA.md#sugestões-e-ajuda-de-funções)
 - O motor percorre as regiões por posição vertical e horizontal no documento. Uma redefinição vale da sua posição em diante. Cada função conserva as definições disponíveis na sua criação. Um erro de cálculo invalida seus consumidores. O vínculo exibe o resultado de uma região específica após a avaliação da memória.
 - O gráfico XY avalia 81 amostras, incluindo os extremos. Pontos sem valor real interrompem o traçado. Em funções com polos, escolha intervalos contínuos. A amostragem desta versão é uniforme.
 - Um rascunho é mantido no armazenamento local do navegador ou do aplicativo. O rodapé informa quando esse armazenamento se esgota. O arquivo salvo é a cópia portátil da memória.
@@ -108,7 +111,7 @@ Para comparar grandezas, use `L == 125 cm`. Para escolher como exibir produtos, 
 
 Com os [pré-requisitos do Tauri 2](https://v2.tauri.app/start/prerequisites/) instalados, use `npm run desktop:dev`. Para empacotar, execute `npm run desktop:build -- --bundles nsis` no Windows ou `npm run desktop:build -- --bundles appimage` no Linux. Os pacotes ficam em `src-tauri/target/release/bundle`.
 
-O identificador desktop é `br.com.openstruct.mathstruct`. A configuração do Windows usa NSIS por usuário. O Linux usa AppImage. A esteira gera artefatos de teste de ambos os sistemas e o pacote web. As [notas de versão](.github/release-notes) acompanham os pacotes assinados publicados no hub do OpenStruct. A identidade do MathStruct reúne o retrato de Pitágoras e o símbolo de somatório sobre fundo carmim.
+O identificador desktop é `br.com.openstruct.mathstruct`. Instale pelo Struct Launcher ou baixe um pacote assinado no hub do OpenStruct. A configuração do Windows x86_64 usa NSIS por usuário. O Linux x86_64 usa AppImage. A esteira gera artefatos de teste de ambos os sistemas e o pacote web. A identidade do MathStruct reúne o retrato de Pitágoras e o símbolo de somatório sobre fundo carmim. [Notas de versão](.github/release-notes) · [Instaladores](https://github.com/ricardocorsini/openstruct-catalog/releases?q=mathstruct)
 
 ## Código e validação
 
