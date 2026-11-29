@@ -359,6 +359,29 @@ export function VisualEditor({
           </div>
         )}
       </details>
+      <details className="math-symbols">
+        <summary>Raiz em intervalo</summary>
+        <p>
+          Use <code>raiz(f; 1; 2; 1e-10; 100)</code> com uma função contínua da folha.
+          Informe o nome, os dois extremos, a tolerância em x e o limite de iterações.
+        </p>
+        {mode === "visual" && (
+          <div className="palette">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                field.current?.insert("\\operatorname{raiz}\\left(#?\\,;\\,#?\\,;\\,#?\\,;\\,#?\\,;\\,#?\\right)", {
+                  selectionMode: "placeholder",
+                });
+                field.current?.focus();
+              }}
+            >
+              Inserir busca de raiz
+            </button>
+          </div>
+        )}
+      </details>
       <SymbolTools
         source={liveSource}
         doc={symbolDocument}

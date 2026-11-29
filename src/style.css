@@ -861,6 +861,22 @@ kbd {
   margin: 7px 0;
   font-size: 21px;
 }
+.root-report {
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+.root-report h3, .root-report p, .root-report dl { margin: 0 0 6px; }
+.root-report dl div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding: 3px 0;
+}
+.root-report dd { margin: 0; font-variant-numeric: tabular-nums; }
 .text-button {
   color: var(--purple);
   font-size: 11px;
@@ -1059,7 +1075,7 @@ kbd {
   font-size: var(--math-size, 20px);
   --selection-background-color: #d9d2f2;
 }
-.case-selection {
+.case-selection, .root-summary {
   margin: 2px 0;
   font-size: .75rem;
   color: #535d70;

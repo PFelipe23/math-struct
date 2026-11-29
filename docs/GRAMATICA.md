@@ -37,6 +37,23 @@ O lado direito de E só é avaliado quando o esquerdo é verdadeiro. O lado dire
 
 No editor visual, abra **Condições e trechos** e insira um modelo com chave. Preencha o valor à esquerda e a condição à direita. A linha final tem o valor de **senão**. Ao avaliar uma função, a folha mostra o trecho usado. No gráfico XY, passe o ponteiro sobre a curva ou focalize o gráfico e use as setas para consultar o ramo da amostra.
 
+## Encontrar uma raiz em um intervalo
+
+Defina uma função contínua de um único parâmetro na folha e informe seu nome, sem os parênteses. Na notação visual, abra **Raiz em intervalo** e use **Inserir busca de raiz**.
+
+| Equações em ordem de cálculo | Resultado |
+|---|---|
+| `f(x) := x^2 - 2` e `r := raiz(f; 1; 2; 1e-10; 100)` | `r` vale aproximadamente **1,41421356**. |
+| `g(x) := x - 2 m` e `d := raiz(g; 1 m; 3 m; 0,001 mm; 100)` | `d` vale **2 m** e o resíduo é **0 m**. |
+
+O primeiro extremo deve ser menor que o segundo. Os extremos e a tolerância positiva devem ter unidades compatíveis. Para um domínio de temperatura, informe a tolerância como uma variação (`Δ°C`, `Δ°F` ou `ΔK`), e use uma diferença de temperatura como resíduo. O limite aceita de 1 a 1024 iterações.
+
+A **bisseção** verifica os extremos antes de iterar. Um resíduo igual a zero em um deles encerra a busca imediatamente. Caso contrário, os resíduos dos extremos precisam ter sinais opostos. A cada passo, o método avalia o ponto médio e conserva o subintervalo com a mudança de sinal. Ele para quando encontra um resíduo numericamente igual a zero ou quando a maior distância da estimativa aos extremos do subintervalo atual não supera a tolerância em `x`. As iterações contam os passos após as duas avaliações iniciais.
+
+Selecione a equação para ver no inspetor o estado, a estimativa, o erro estimado em `x`, o resíduo `f(x)`, a tolerância em `x` e as iterações. Erro estimado e tolerância usam a escala do primeiro extremo. O resíduo usa a unidade da primeira avaliação de `f`. O resumo da solução também acompanha a folha na impressão.
+
+Se o limite de iterações ou a precisão numérica impedirem a convergência, a estimativa fica visível no inspetor como **não confirmada** e não é usada nas contas seguintes. Quando os extremos têm o mesmo sinal, o diagnóstico mostra os dois resíduos. Isso pode acontecer mesmo com uma raiz no intervalo. Por exemplo, `(x - 2)^2` vale 1 nos dois extremos de `[1, 3]`. O método pressupõe continuidade e não a verifica automaticamente. Um intervalo estreito não implica, por si só, um resíduo pequeno.
+
 ## Agrupamento, nomes e unidades
 
 | Escrita | Interpretação |

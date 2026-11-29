@@ -35,6 +35,7 @@ import { groupDelta, intersects } from "./selection";
 import { branchLabel, texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
 import { MathView, PrintMath, VisualEditor } from "./MathView";
+import { RootReportView } from "./RootReport";
 import {
   TextEditor,
   textRange,
@@ -137,6 +138,9 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
           {r.branches.length === 1 ? "Ramo usado" : "Ramos usados"} · {r.branches.map(branchLabel).join(", ")}
         </p>
       )}
+      {!r?.error && r?.roots?.map((report, i) => (
+        <RootReportView key={i} report={report} presentation={printing ? "print" : "sheet"} />
+      ))}
       {r?.substitution && (
         <div className="substituted">
           {printing && r.printSubstitution ? (
