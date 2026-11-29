@@ -861,7 +861,7 @@ kbd {
   margin: 7px 0;
   font-size: 21px;
 }
-.root-report {
+.root-report, .linear-report {
   margin: 12px 0;
   padding: 10px;
   border: 1px solid var(--line);
@@ -869,14 +869,17 @@ kbd {
   font-size: .75rem;
   overflow-wrap: anywhere;
 }
-.root-report h3, .root-report p, .root-report dl { margin: 0 0 6px; }
-.root-report dl div {
+.root-report h3, .root-report p, .root-report dl,
+.linear-report h3, .linear-report p, .linear-report dl { margin: 0 0 6px; }
+.root-report dl div, .linear-report dl div {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 8px;
   padding: 3px 0;
 }
-.root-report dd { margin: 0; font-variant-numeric: tabular-nums; }
+.root-report dd, .linear-report dd { margin: 0; font-variant-numeric: tabular-nums; }
+.linear-report dl div { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+.linear-summary[data-sensitive], .linear-report [data-sensitive] { color: #8c4623; }
 .text-button {
   color: var(--purple);
   font-size: 11px;
@@ -1075,7 +1078,7 @@ kbd {
   font-size: var(--math-size, 20px);
   --selection-background-color: #d9d2f2;
 }
-.case-selection, .root-summary {
+.case-selection, .root-summary, .linear-summary {
   margin: 2px 0;
   font-size: .75rem;
   color: #535d70;

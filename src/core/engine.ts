@@ -20,6 +20,7 @@ import { fromLatex } from "./latex";
 import { bisect, type RootReport } from "./root";
 import { circularDefinitions, type Declaration } from "./globalDeclarations";
 import { matrix, matrixLine, matrixProduct, transpose, type Matrix } from "./matrix";
+import { linearResidual, solveLinearSystem, type LinearSystemReport } from "./linearSystem";
 
 import {
   builtins,
@@ -34,6 +35,7 @@ import {
   normal,
   operatorRank,
   ROOT_FUNCTION,
+  LINEAR_FUNCTION,
   MATRIX_FUNCTIONS,
   matrixNodes,
   unitSpelling,
@@ -120,6 +122,7 @@ interface EvaluationSite {
   globalOrigin?: { id: string; name: string };
   branches?: BranchChoice[];
   roots?: RootReport[];
+  systems?: LinearSystemReport[];
 }
 export interface BranchChoice {
   regionId: string;
@@ -210,6 +213,7 @@ export interface Result extends DefinitionReferences {
   temperatureKind?: Temperature["kind"];
   branches?: BranchChoice[];
   roots?: RootReport[];
+  systems?: LinearSystemReport[];
   display?: string;
   collectionLatex?: string;
   matrixSize?: { height: number; width: number };
@@ -345,6 +349,50 @@ function assignmentValues(value: Value, targets: string[]): readonly Quantity[] 
     throw new Error("Atribuição conjunta exige um vetor, uma linha ou uma coluna com " +
       targets.length + " valores. As definições anteriores foram mantidas.");
   return values;
+}
+function baseCoordinate(q: Quantity): number {
+  return isTemperature(q) ? q.kelvin : isUnit(q) ? q.value : q;
+}
+function unitReference(q: Quantity): Scalar {
+  if (isTemperature(q)) return math.unit(thermalFactor(q), "K");
+  return isUnit(q) ? math.unit(1, q.formatUnits()) : 1;
+}
+function solveWorksheetLinear(
+  args: Value[],
+  budget: { left: number },
+  reports?: LinearSystemReport[],
+): MatrixValue {
+  const [k, rhs] = args;
+  if (args.length !== 2 || !isMatrix(k))
+    throw new Error("Use resolverLinear(K; F) com uma matriz de coeficientes K.");
+  const f = isVector(rhs) ? rhs.elements
+    : isMatrix(rhs) && rhs.rows[0].length === 1 ? rhs.rows.map((row) => row[0])
+    : undefined;
+  if (!f) throw new Error("Informe F como vetor ou como matriz de uma coluna.");
+  if (includesAbsoluteTemperature([k.rows[0][0], f[0]]))
+    throw new Error("Use variações de temperatura em K ou F, em vez de temperaturas absolutas.");
+
+  const order = k.rows.length;
+  budget.left -= Math.ceil((order ** 3 + order ** 2) / 4);
+  if (budget.left < 0) throw new Error("Sistema linear excede o limite de complexidade.");
+  const coefficients = k.rows.map((row) => row.map(baseCoordinate));
+  const terms = f.map(baseCoordinate);
+  const { solution, reciprocalCondition } = solveLinearSystem(coefficients, terms);
+  const fReference = unitReference(f[0]), kReference = unitReference(k.rows[0][0]);
+  const quotient = math.divide(fReference, kReference);
+  const unit = isUnit(quotient) ? quotient.toSI().formatUnits() : "";
+  const values = solution.map((x) => unit ? finite(math.unit(x, unit)) : x);
+  const audit = linearResidual(coefficients, terms, values.map(baseCoordinate));
+  const factor = typeof fReference === "number" ? fReference : fReference.value;
+  const residual = audit.residual.map((r) => r / factor);
+  const residualNorm = audit.residualNorm / factor;
+  if (!residual.every(Number.isFinite) || !Number.isFinite(residualNorm))
+    throw new Error("O resíduo ultrapassou a faixa numérica na unidade de F.");
+  reports?.push({
+    order, reciprocalCondition, residual, residualNorm,
+    residualUnit: measure(f[0]).u, scaledResidual: audit.scaledResidual,
+  });
+  return matrix(values.map((x) => [x]));
 }
 function finiteScalar(a: Scalar): Scalar {
   const n = typeof a === "number" ? a : isUnit(a) ? a.value : NaN;
@@ -847,6 +895,7 @@ function visit(
       const args = node.args!.map(next);
       if (builtins.has(name)) {
         recordSymbol(refs, { name, role: "builtin" });
+        if (name === LINEAR_FUNCTION) return solveWorksheetLinear(args, budget, site.systems);
         if ((MATRIX_FUNCTIONS as readonly string[]).includes(name))
           return collectionFunction(name, args, indexBase);
         return finite(builtin(name, args.map((value) => scalar(value))));
@@ -1180,6 +1229,7 @@ function equation(
     definitionIds: new Set(),
   };
   const roots: RootReport[] = [];
+  const systems: LinearSystemReport[] = [];
   let name = "";
   const origin: Pick<Binding, "id" | "scope"> = { id: b.id };
   const declaredError = diagnosis ? new TracedError(diagnosis) : undefined;
@@ -1231,7 +1281,7 @@ function equation(
         result,
         { left: 6000 },
         indexBase,
-        { ...site, branches, roots },
+        { ...site, branches, roots, systems },
       );
       const assignments = s.targets ? assignmentValues(value, s.targets) : undefined;
       const display = ({ n, u }: ReturnType<typeof measure>) =>
@@ -1280,6 +1330,7 @@ function equation(
       });
   }
   if (roots.length) result.roots = roots;
+  if (systems.length) result.systems = systems;
   return result;
 }
 function declarations(regions: readonly Block[]) {

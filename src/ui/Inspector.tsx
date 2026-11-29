@@ -17,6 +17,7 @@ import {
 import { ordered, type Block, type IndexBase, type Sheet, type Worksheet } from "../core/model";
 import type { Result } from "../core/engine";
 import { RootReportView } from "./RootReport";
+import { LinearSystemReportView } from "./LinearSystemReport";
 
 export const kindName = {
   equation: "Equação",
@@ -377,6 +378,7 @@ export function Inspector({
               )}
               {r?.scope === "global" && <p className="hint">Definição global</p>}
               {r?.roots?.map((report, i) => <RootReportView key={i} report={report} />)}
+              {r?.systems?.map((report, i) => <LinearSystemReportView key={i} report={report} />)}
               {r?.error ? (
                 <p className="error">{r.error}</p>
               ) : (

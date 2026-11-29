@@ -33,6 +33,7 @@ const namesOfUnits = new RegExp(
   "gu",
 );
 export const ROOT_FUNCTION = "raiz";
+export const LINEAR_FUNCTION = "resolverLinear";
 export const MATRIX_FUNCTIONS = ["transposta", "linha", "coluna"] as const;
 export const builtins = new Set([
   "sin",
@@ -46,6 +47,7 @@ export const builtins = new Set([
   "min",
   "max",
   ROOT_FUNCTION,
+  LINEAR_FUNCTION,
   ...MATRIX_FUNCTIONS,
 ]);
 export const constants = new Map([
