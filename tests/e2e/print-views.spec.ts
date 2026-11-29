@@ -250,6 +250,7 @@ test("conserva as quebras v1 e a região ativa entre vistas", async ({
   await page
     .getByLabel("Abrir documento MathStruct")
     .setInputFiles("tests/fixtures/v1-duas-paginas.mathstruct");
+  await expect.poll(async () => (await draft(page)).title).toBe("Ensaio de força");
   const before = await draft(page);
   await button(page, "Páginas").click();
   await page.locator(".page-list button").nth(1).click();

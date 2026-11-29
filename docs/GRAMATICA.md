@@ -155,6 +155,16 @@ O inspetor mostra o vetor `r = K*u − F`, recalculado com os dados originais e 
 
 O condicionamento é informado por `rcond∞ ≈ 1 / (‖K‖∞·‖K⁻¹‖∞)`. O motor estima a norma do inverso resolvendo os vetores da identidade com a mesma fatoração, sem formar uma matriz inversa. A identidade dá 1. Valores abaixo de `√ε ≈ 1,49×10⁻⁸` disparam um alerta de sensibilidade, mas mantêm a solução. Um resíduo pequeno, nesse caso, não elimina a sensibilidade. Se a matriz for numericamente singular, o motor não publica uma solução e invalida as contas que usam aquele resultado. O método, o indicador e as normas do resíduo também aparecem na prévia de impressão. [Definição de rcond na documentação LAPACK](https://www.netlib.org/lapack/explore-html/d4/daf/group__gecon_ga4f9b830e19e12c7f082ddb497a57af18.html)
 
+## Tabelas de dados
+
+Insira **Tabela** e abra **Editar tabela**. O título e a unidade de cada coluna ficam acima das células. Digite medições numéricas, com vírgula ou ponto decimal. A unidade da coluna se aplica a todas as linhas. Uma célula vazia ou inválida recebe um diagnóstico com linha e coluna e impede o uso daquela coluna no cálculo. As demais colunas continuam disponíveis.
+
+Em cada cabeçalho, **Referência** copia uma expressão como `dados(colForca)`, em que `colForca` representa o identificador gravado daquela coluna. Cole a referência em uma equação pela entrada linear. Por exemplo, `F := dados(colForca)` cria o vetor de forças. Na base 1, `F[2]` vale **10 kN** se as três células da coluna em kN contiverem `0`, `10` e `20`. Ao trocar `10` por `12`, o resultado passa a **12 kN**. O cabeçalho exibido pode ser renomeado sem refazer a referência. As colunas de entrada são acessíveis em qualquer posição da folha, inclusive em definições globais e expressões usadas por gráficos.
+
+Use **Tab**, **Enter** e as setas para percorrer as células. **Shift** com as setas ou com um clique seleciona um retângulo. **Inserir linha** e **Remover linha** atuam sobre a linha ativa. **Desfazer** recupera a última edição da memória. Para colar um retângulo de outra planilha, posicione-se na célula inicial e use **Ctrl/⌘+V**. Confira as coordenadas e confirme em **Aplicar colagem**. A tabela ganha linhas ou colunas quando necessário. Uma colagem com erro não altera os dados. Se você editar a tabela durante a prévia, cole novamente para confirmar a área atualizada. **Copiar seleção** leva as células na ordem das linhas, com tabulações entre as colunas.
+
+No inspetor, escolha **Origem dos dados → Resultado de equação** e vincule uma equação. **Ver resultados** mostra os valores calculados em uma grade de leitura. Use as setas ao lado da contagem de linhas para percorrer a tabela. **Selecionar toda a tabela** inclui as linhas fora da janela na cópia. A folha e a prévia de impressão mostram até as quatro primeiras linhas e indicam a contagem total. Cada tabela de entrada admite até 1.000 linhas e 20 colunas.
+
 ## Consultar e escolher o papel de um símbolo
 
 O inspetor lista **Símbolos da expressão**, com o papel de cada nome e acesso à definição efetivamente usada. Distingue variável, parâmetro local, função da memória, função nativa, unidade, constante e nome ainda indisponível. Uma função conserva as origens capturadas no ponto de sua definição; se duas versões de um nome participam do resultado, ambas aparecem na consulta.

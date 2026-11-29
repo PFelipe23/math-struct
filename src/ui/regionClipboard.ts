@@ -7,6 +7,7 @@ import {
 } from "../core/file";
 import {
   LINE_BREAK,
+  createTableColumn,
   MAX_BLOCKS,
   ordered,
   uid,
@@ -14,6 +15,8 @@ import {
   type Point,
   type Worksheet,
 } from "../core/model";
+import { copyTableCells, remapColumnReferences } from "../core/table";
+import { fromLatex } from "../core/latex";
 import { groupDelta } from "./selection";
 
 const mime = "application/x-mathstruct-regions+json";
@@ -47,6 +50,11 @@ export function writeRegions(
           return [
             b.label || "Gráfico XY",
             `${b.variable} ∈ [${b.start}, ${b.end}] → ${b.expression}`,
+          ].join("\n");
+        case "table":
+          return b.mode === "result" ? b.label : [
+            b.columns.map((column) => column.title).join("\t"),
+            copyTableCells(b.rows, { top: 0, bottom: b.rows.length - 1, left: 0, right: b.columns.length - 1 }),
           ].join("\n");
         case "image":
           return b.label || "Imagem";
@@ -130,6 +138,11 @@ export function copyRegions(
     })
     .sort();
   const ids = new Map(sourceIds.map((id, i) => [id, freshIds[i]]));
+  const columnIds = new Map<string, string>();
+  for (const block of blocks)
+    if (block.kind === "table")
+      for (const column of block.columns)
+        columnIds.set(column.id, createTableColumn(0).id);
   const copies = blocks.map((b): Block => {
     const base = { id: ids.get(b.id)!, x: b.x + delta.x, y: b.y + delta.y };
     if (b.kind === "summary" && b.target) {
@@ -138,6 +151,30 @@ export function copyRegions(
       if (source.documentId !== doc.documentId)
         return { ...b, ...base, target: "", missingTarget: b.target };
     }
+    if (b.kind === "table") {
+      const columns = b.columns.map((column) => ({ ...column, id: columnIds.get(column.id)! }));
+      const target = ids.get(b.target) ?? (source.documentId === doc.documentId ? b.target : "");
+      return { ...b, ...base, columns, target };
+    }
+    if (columnIds.size && b.kind === "equation") {
+      if (!b.sourceFormat) return { ...b, ...base, source: remapColumnReferences(b.source, columnIds) };
+      // A parseable visual draft can be remapped without reparsing its styling.
+      // Leave incomplete drafts intact so the user can finish the expression.
+      try {
+        const linear = fromLatex(b.source, true);
+        const remapped = remapColumnReferences(linear, columnIds);
+        if (remapped !== linear) return { ...b, ...base, source: remapped, sourceFormat: undefined };
+      } catch {
+        // The original draft remains editable.
+      }
+    }
+    if (columnIds.size && b.kind === "plot")
+      return {
+        ...b, ...base,
+        expression: remapColumnReferences(b.expression, columnIds),
+        start: remapColumnReferences(b.start, columnIds),
+        end: remapColumnReferences(b.end, columnIds),
+      };
     return { ...b, ...base };
   });
   if (

@@ -169,6 +169,7 @@ export function VisualEditor({
         return;
       }
       handleMathSelection(input);
+      input.addEventListener("undo-state-change", assistance.visualHistory);
       host.current.replaceChildren(input);
       // Preserve the worksheet's unit prefix instead of MathLive's circle operator.
       const shortcuts = { ...input.inlineShortcuts };

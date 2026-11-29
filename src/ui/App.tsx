@@ -37,6 +37,7 @@ import {
   Redo2,
   Save,
   SquareFunction,
+  Table2,
   Type,
   Undo2,
   X,
@@ -83,6 +84,7 @@ import type {
   EditorDraft,
 } from "./InlineEditor";
 import { Paper, RegionLayer, type RegionProps } from "./Paper";
+import { TableEditor } from "./TableEditor";
 import { FreeCanvas, type FreeCanvasHandle } from "./FreeCanvas";
 import { officePrintSettings } from "./ReportSettings";
 import { PrintSettings } from "./PrintSettings";
@@ -121,6 +123,7 @@ type Modal = "help" | "examples" | "replace" | "units" | null;
 const instruments = [
   { kind: "equation", name: "Equação", Icon: SquareFunction },
   { kind: "text", name: "Texto", Icon: Type },
+  { kind: "table", name: "Tabela", Icon: Table2 },
   { kind: "plot", name: "Gráfico", Icon: ChartSpline },
   { kind: "image", name: "Imagem", Icon: ImageIcon },
   { kind: "summary", name: "Vínculo", Icon: Link2 },
@@ -189,6 +192,8 @@ export function App() {
     } | null>(null),
     [mark, setMark] = useState<Point | null>(null);
   const editor = editSession?.target;
+  const [tableEditorId, setTableEditorId] = useState("");
+  const tableEditor = doc.blocks.find((b) => b.id === tableEditorId && b.kind === "table");
   function setEditor(target: EditTarget | null) {
     if (target) setHand(false);
     setEditSession(target ? { target, values: {} } : null);
@@ -251,6 +256,7 @@ export function App() {
           free ||
           (b.kind === "text" && b.style === "heading") ||
           b.kind === "plot" ||
+          b.kind === "table" ||
           b.kind === "summary",
       ),
     [free, viewBlocks],
@@ -499,6 +505,7 @@ export function App() {
     freeCamera.current = null;
     setPrintOpen(false);
     setOutputOpen(false);
+    setTableEditorId("");
     setFreeZoom(1);
     setHand(false);
     setGuides([]);
@@ -779,6 +786,10 @@ export function App() {
     const b = viewBlocks.find((v) => v.id === id);
     if (!b) return;
     choose(id, false);
+    if (b.kind === "table" && field !== "label") {
+      setTableEditorId(id);
+      return;
+    }
     if (window.innerWidth < 850) setInsp(false);
     if (free && freeZoom < 0.08) {
       canvas.current?.zoom("actual");
@@ -928,6 +939,7 @@ export function App() {
         k = e.key.toLowerCase();
       const writing = isEditorEvent(e);
       if (e.defaultPrevented || e.isComposing) return;
+      if (tableEditor && !(control && k === "s")) return;
       if (k === "escape") {
         if (editor) {
           finishEditor();
@@ -1072,6 +1084,7 @@ export function App() {
       if (
         editor ||
         modal ||
+        tableEditor ||
         isEditorEvent(e) ||
         e.defaultPrevented ||
         !window.getSelection()?.isCollapsed ||
@@ -1091,6 +1104,7 @@ export function App() {
       if (
         editor ||
         modal ||
+        tableEditor ||
         isEditorEvent(e) ||
         e.defaultPrevented ||
         !e.clipboardData
@@ -1846,6 +1860,19 @@ export function App() {
           e.target.value = "";
         }}
       />
+      {tableEditor?.kind === "table" && (
+        <TableEditor
+          key={tableEditor.id}
+          table={tableEditor}
+          result={results.get(tableEditor.id)?.table}
+          error={results.get(tableEditor.id)?.error}
+          update={(patch, group) => updateId(tableEditor.id, patch, group)}
+          onHistory={(redo) => dispatch({ type: redo ? "redo" : "undo" })}
+          canUndo={history.past.length > 0}
+          canRedo={history.future.length > 0}
+          onClose={() => setTableEditorId("")}
+        />
+      )}
       {notice && (
         <div className="toast" role="status">
           {notice}

@@ -1,4 +1,5 @@
 import { ITERATION_FUNCTIONS, iterationIndices, type IterationName } from "./iteration";
+import { columnReference, TABLE_FUNCTION, tableColumnIdentifier } from "./table";
 import {
   thermalNames,
   thermalNotation,
@@ -304,6 +305,15 @@ const binaryRanks = new Map([
 export function operatorRank(op: string, arity: number) {
   return arity === 1 ? 6 : binaryRanks.get(op)!;
 }
+export function tableColumnId(node: MathNode) {
+  const arg = node.args?.[0];
+  if (
+    node.type === "FunctionNode" && typeof node.fn === "object" &&
+    node.fn.name === TABLE_FUNCTION && node.args?.length === 1 &&
+    arg?.type === "SymbolNode" && arg.name && tableColumnIdentifier.test(arg.name)
+  ) return arg.name;
+}
+
 export function iterationParts(name: IterationName, args: readonly MathNode[]) {
   const bindings = iterationIndices(name, args.length);
   if (bindings === undefined) {
@@ -330,6 +340,7 @@ export function iterationParts(name: IterationName, args: readonly MathNode[]) {
 export type Syntax =
   | { n: number }
   | { symbol: string }
+  | { tableColumn: string }
   | { unit: string }
   | { variable: string }
   | { constant: string }
@@ -373,6 +384,8 @@ function expression(node: MathNode, depth = 0): Syntax {
       ...(index.dimensions.length === 2 ? { column: expression(index.dimensions[1], depth + 1) } : {}),
     };
   }
+  const column = tableColumnId(node);
+  if (column) return { tableColumn: column };
   const args = (node.args ?? []).map((a) => expression(a, depth + 1));
   if (node.iteration) {
     iterationParts(node.iteration, node.args ?? []);
@@ -435,6 +448,7 @@ export function formulaSyntax(source: string, unitNames?: ReadonlySet<string>) {
 function linearExpression(node: Syntax, parent = 0): string {
   if ("n" in node) return String(node.n);
   if ("symbol" in node) return node.symbol;
+  if ("tableColumn" in node) return columnReference(node.tableColumn);
   if ("unit" in node) return "@" + unitSpelling(node.unit);
   if ("variable" in node) return "$" + node.variable;
   if ("constant" in node) return node.constant;

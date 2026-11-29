@@ -27,6 +27,7 @@ export const kindName = {
   plot: "Gráfico XY",
   image: "Imagem",
   summary: "Resultado vinculado",
+  table: "Tabela de dados",
 };
 function Field({
   id,
@@ -513,6 +514,33 @@ export function Inspector({
               </label>
             </>
           )}
+          {b.kind === "table" && (
+            <>
+              <label className="field">
+                Origem dos dados
+                <select value={b.mode} onChange={(e) => update({ mode: e.target.value === "input" ? "input" : "result" })}>
+                  <option value="input">Entrada manual</option>
+                  <option value="result">Resultado de equação</option>
+                </select>
+              </label>
+              {b.mode === "result" && (
+                <label className="field">
+                  Equação de origem
+                  <select value={b.target} onChange={(e) => update({ target: e.target.value })}>
+                    <option value="">Selecionar equação</option>
+                    {allEquations.map((equation) => (
+                      <option key={equation.id} value={equation.id}>
+                        {equation.label || equation.source}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button type="button" className="outline wide" onClick={onEdit}>
+                {b.mode === "input" ? "Editar tabela" : "Ver resultados"}
+              </button>
+            </>
+          )}
           {b.kind === "summary" && (
             <>
               <label className="field">
@@ -564,16 +592,18 @@ export function Inspector({
           {r && r.definitionIds.size > 0 && (
             <div className="refs">
               <h3>Definições usadas</h3>
-              {allEquations
-                .filter((e) => r.definitionIds.has(e.id))
+              {ordered(doc.blocks.filter((block) => block.kind === "equation" || block.kind === "table"))
+                .filter((block) => r.definitionIds.has(block.id))
                 .map((e) => (
                   <button
                     key={e.id}
                     onClick={() => onJump(e.id)}
-                    title={e.source}
+                    title={e.kind === "table" ? e.label : e.source}
                   >
                     <span>
-                      {results.get(e.id)?.name} · {e.label || e.source}
+                      {e.kind === "table"
+                        ? e.label || "Tabela de dados"
+                        : [results.get(e.id)?.name, e.label || e.source].filter(Boolean).join(" · ")}
                       {e.scratch && " · Rascunho"}
                     </span>
                     <ArrowUpRight size={14} />

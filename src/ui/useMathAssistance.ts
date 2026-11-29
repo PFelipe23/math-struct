@@ -58,6 +58,7 @@ export function useMathAssistance({
   const registry = resolveUnits(doc?.customUnits);
   const [request, setRequest] = useState<Request | null>(null);
   const linearCaret = useRef<readonly [number, number] | null>(null);
+  const pendingVisualHistory = useRef(0);
   const definitions = useMemo(
     () =>
       doc
@@ -100,15 +101,24 @@ export function useMathAssistance({
     return { target, items, caret, manual, active: 0, help: false };
   }
 
+  function visualHistory(event: Event) {
+    const action = (event as CustomEvent<{ type?: string }>).detail?.type;
+    if (action !== "undo" && action !== "redo") return;
+    // MathLive restores the formula now, but dispatches historyUndo/Redo
+    // later. Do not handle a queued input from the old formula in between.
+    pendingVisualHistory.current++;
+    dismiss();
+  }
+
   function refresh(event: InputEvent) {
     if (event.isComposing) return;
-    if (
-      event.inputType === "historyUndo" ||
-      event.inputType === "historyRedo"
-    ) {
+    const action = event.inputType || (mode === "visual" ? event.data : null);
+    if (action === "historyUndo" || action === "historyRedo") {
+      pendingVisualHistory.current = Math.max(0, pendingVisualHistory.current - 1);
       dismiss();
       return;
     }
+    if (mode === "visual" && pendingVisualHistory.current) return;
     setRequest(readContext(request?.manual ?? false));
   }
 
@@ -130,6 +140,10 @@ export function useMathAssistance({
     if (request) focus(request.caret);
     dismiss();
   }
+
+  useLayoutEffect(() => {
+    pendingVisualHistory.current = 0;
+  }, [mode]);
 
   useLayoutEffect(() => {
     if (!linearCaret.current || mode !== "linear") return;
@@ -217,6 +231,8 @@ export function useMathAssistance({
 
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     const { altKey, ctrlKey, metaKey, shiftKey, key, code } = event;
+    if (key === "Escape" && mode === "visual" && pendingVisualHistory.current)
+      return false;
     if (!altKey && (ctrlKey || metaKey) && !shiftKey && code === "Space") {
       const context = readContext(true);
       if (context) setRequest(context);
@@ -262,6 +278,7 @@ export function useMathAssistance({
     request,
     listId,
     refresh,
+    visualHistory,
     dismiss,
     choose,
     showHelp,
