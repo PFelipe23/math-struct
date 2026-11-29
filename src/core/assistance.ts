@@ -1,5 +1,6 @@
 import { definitionHeader, type Result } from "./engine";
 import { ordered, type Worksheet } from "./model";
+import { dimensionText, type UnitRegistry } from "./units";
 import { functionSignature, nativeFunctions } from "./nativeFunctions";
 import { canonicalNames, constants, prettyName, unitsByName } from "./syntax";
 
@@ -85,7 +86,7 @@ export function definitionsAt(
     const into = global ? visible : prior;
     for (const symbol of targets ?? [name]) {
       if (global && into.has(symbol)) continue;
-      if (!result || result.error) {
+      if (!result || (result.error && result.value === undefined)) {
         if (!targets)
           into.set(symbol, {
             name: symbol,
@@ -111,7 +112,11 @@ export function definitionsAt(
   }
   for (const [name, value] of prior) visible.set(name, value);
   for (const [name, value] of visible)
-    if (results.get(value.definitionId!)?.error) visible.delete(name);
+    if (
+      results.get(value.definitionId!)?.error &&
+      results.get(value.definitionId!)?.value === undefined
+    )
+      visible.delete(name);
   return visible;
 }
 
@@ -119,6 +124,7 @@ export function suggestSymbols(
   definitions: ReadonlyMap<string, Suggestion>,
   local: readonly string[],
   query: string,
+  registry?: UnitRegistry,
 ) {
   const scoped = new Map(definitions);
   for (const name of local)
@@ -131,7 +137,15 @@ export function suggestSymbols(
   const prefix = canonicalNames(
     marker === "@" || marker === "$" ? query.slice(1) : query,
   );
-  const candidates = [...scoped.values(), ...catalog].filter(
+  const custom = Array.from(
+    registry?.units.values() ?? [],
+    ({ symbol, definition, quantity }): Suggestion => ({
+      name: symbol,
+      kind: "unit",
+      detail: `${definition.factor} ${definition.reference} · ${dimensionText(quantity)}`,
+    }),
+  );
+  const candidates = [...scoped.values(), ...catalog, ...custom].filter(
     ({ name, kind }) => {
       if (marker === "@" && kind !== "unit") return false;
       if (marker === "$" && kind !== "variable" && kind !== "parameter")

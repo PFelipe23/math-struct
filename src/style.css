@@ -1519,3 +1519,12 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
   font-size: 11px;
   margin-bottom: 4px;
 }
+
+.unit-settings-rows { display: grid; gap: 8px; max-height: 45vh; overflow: auto; margin: 10px 0; }
+.unit-settings-rows fieldset { display: grid; grid-template-columns: 1fr 0.7fr 1.3fr auto; gap: 6px; border: 1px solid var(--line); border-radius: 5px; min-width: 0; }
+.unit-settings-rows .field { min-width: 0; margin: 0; }
+.unit-settings-rows input { min-width: 0; width: 100%; }
+.unit-settings-rows small { grid-column: 1 / -1; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .unit-settings-rows fieldset { grid-template-columns: 1fr 1fr; }
+}

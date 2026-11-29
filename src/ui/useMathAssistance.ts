@@ -1,3 +1,4 @@
+import { resolveUnits } from "../core/units";
 import {
   useId,
   useLayoutEffect,
@@ -54,6 +55,7 @@ export function useMathAssistance({
   onLinear: (source: string) => void;
 }) {
   const listId = useId();
+  const registry = resolveUnits(doc?.customUnits);
   const [request, setRequest] = useState<Request | null>(null);
   const linearCaret = useRef<readonly [number, number] | null>(null);
   const definitions = useMemo(
@@ -88,7 +90,12 @@ export function useMathAssistance({
     } catch {
       /* An unfinished declaration has no local scope yet. */
     }
-    const { exact, items } = suggestSymbols(definitions, local, target.query);
+    const { exact, items } = suggestSymbols(
+      definitions,
+      local,
+      target.query,
+      registry,
+    );
     if (!manual && (exact || !items.length)) return null;
     return { target, items, caret, manual, active: 0, help: false };
   }
@@ -153,7 +160,10 @@ export function useMathAssistance({
     const name =
       item.kind === "unit"
         ? `@${item.name}`
-        : variable && (query.startsWith("$") || isUnitName(item.name))
+        : variable &&
+            (query.startsWith("$") ||
+              isUnitName(item.name) ||
+              registry.names.has(item.name))
           ? `$${item.name}`
           : item.name;
     const params = !existingCall && !example ? item.parameters : undefined;
@@ -178,7 +188,7 @@ export function useMathAssistance({
     } else if (field.current) {
       let latex =
         example || /^[@$]/.test(name)
-          ? expressionLatex(example ?? name)
+          ? expressionLatex(example ?? name, undefined, true, registry.names)
           : mathName(name);
       if (item.kind === "builtin" && !example)
         latex = `\\operatorname{${name}}`;
@@ -198,7 +208,9 @@ export function useMathAssistance({
   }
 
   function showHelp(context = request) {
-    if (context?.items[context.active]?.kind !== "builtin") return false;
+    if (!context) return false;
+    const kind = context.items[context.active]?.kind;
+    if (kind !== "builtin" && kind !== "unit") return false;
     setRequest({ ...context, help: true });
     return true;
   }

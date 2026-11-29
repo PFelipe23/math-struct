@@ -31,24 +31,33 @@ export const unitsByName: ReadonlyMap<string, string> = new Map(
     names.split(" ").map((name) => [name, dimension] as const),
   ),
 );
-const listed = [...unitsByName.keys(), "Δ°C", "Δ°F", "°C", "°F", "ΔK"]
-  .sort((a, b) => b.length - a.length)
-  .join("|");
-const unitTerm = `(?:${listed})(?![\\p{L}\\p{N}_])(?:\\s*\\^\\s*-?\\d+)?`;
 const numberLiteral =
   "(?<![\\p{L}\\p{N}_.])(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?";
 const compactTemperature = new RegExp(
-  `(${numberLiteral})(?=(?:Delta)?°[CF]|DeltaK(?![\\p{L}\\p{N}_]))`,
-  "gu",
+  `(${numberLiteral})(?=(?:Delta)?°[CF]|DeltaK(?![\\p{L}\\p{N}_]))`, "gu",
 );
-const quantitySuffix = new RegExp(
-  `(${numberLiteral})(?:\\s+|(?=Δ(?:°[CF]|K)|°[CF]))(${unitTerm}(?:\\s*[*/]\\s*${unitTerm})*)`,
-  "gu",
-);
-const namesOfUnits = new RegExp(
-  `(?<![\\p{L}\\p{N}_])(?:${listed})(?![\\p{L}\\p{N}_])`,
-  "gu",
-);
+function unitPatterns(extra?: ReadonlySet<string>) {
+  const names = [...unitsByName.keys(), "Δ°C", "Δ°F", "°C", "°F", "ΔK", ...(extra ?? [])];
+  const listed = names.sort((a, b) => b.length - a.length).join("|");
+  const boundary = "[\\p{L}\\p{M}\\p{N}_]";
+  const term = `(?:${listed})(?!${boundary})(?:\\s*\\^\\s*-?\\d+)?`;
+  return {
+    key: extra?.size ? JSON.stringify([...extra].sort()) : "",
+    quantitySuffix: new RegExp(`(${numberLiteral})(?:\\s+|(?=Δ(?:°[CF]|K)|°[CF]))(${term}(?:\\s*[*/]\\s*${term})*)`, "gu"),
+    namesOfUnits: new RegExp(`(?<!${boundary})(?:${listed})(?!${boundary})`, "gu"),
+  };
+}
+const standardUnitPatterns = unitPatterns();
+const customUnitPatterns = new WeakMap<ReadonlySet<string>, ReturnType<typeof unitPatterns>>();
+function patternsFor(extra?: ReadonlySet<string>) {
+  if (!extra?.size) return standardUnitPatterns;
+  let patterns = customUnitPatterns.get(extra);
+  if (!patterns) {
+    patterns = unitPatterns(extra);
+    customUnitPatterns.set(extra, patterns);
+  }
+  return patterns;
+}
 export const ROOT_FUNCTION = "raiz";
 export const MATRIX_FUNCTIONS = ["transposta", "linha", "coluna"] as const;
 export const builtins = new Set(nativeFunctions.keys());
@@ -150,13 +159,15 @@ function lowerCases(source: string, name: string) {
   if (invalid || braces.length) throw new Error("Confira as chaves da expressão.");
   return lowered;
 }
-function parsed(source: string) {
+function parsed(source: string, unitNames?: ReadonlySet<string>) {
+  const { key, quantitySuffix, namesOfUnits } = patternsFor(unitNames);
   const norm = normal(source);
   if (!norm || norm.length > 1200)
     throw new Error("A expressão deve ter entre 1 e 1.200 caracteres.");
   if (matrixHasEmptyCells(source))
     throw new Error("A matriz tem uma célula vazia. Preencha-a no editor de células.");
-  const cached = trees.get(norm);
+  const cacheKey = key ? key + "\0" + norm : norm;
+  const cached = trees.get(cacheKey);
   if (cached) return cached;
   const tagged = norm
     .replace(/≥|≤|≠|&&|\|\||[∧∨¬]/g, (op) =>
@@ -205,11 +216,11 @@ function parsed(source: string) {
   }
   if (trees.size > 2048) trees.clear();
   const formula = { node, expression: expression(node) };
-  trees.set(norm, formula);
+  trees.set(cacheKey, formula);
   return formula;
 }
-export function tree(source: string) {
-  return parsed(source).node;
+export function tree(source: string, unitNames?: ReadonlySet<string>) {
+  return parsed(source, unitNames).node;
 }
 export function formulaChildren(node: MathNode): readonly MathNode[] {
   if (node.type === "ArrayNode") return node.items!;
@@ -363,7 +374,7 @@ export function matrixNodes(node: MathNode): MathNode[][] | undefined {
     throw new Error("Use apenas duas dimensões na matriz.");
   return rows;
 }
-export function formulaSyntax(source: string) {
+export function formulaSyntax(source: string, unitNames?: ReadonlySet<string>) {
   try {
     const s = statement(source);
     return {
@@ -372,7 +383,7 @@ export function formulaSyntax(source: string) {
       ...(s.targets ? { targets: s.targets } : {}),
       ...(s.global ? { scope: "global" as const } : {}),
       ...(s.evaluate ? { evaluate: true } : {}),
-      expression: parsed(s.body).expression,
+      expression: parsed(s.body, unitNames).expression,
     };
   } catch {
     return undefined;
@@ -457,7 +468,8 @@ export interface SymbolToken {
   literalUnit: boolean;
 }
 // Offsets refer to the original UTF-16 source, so role changes replace one token.
-export function symbolTokens(source: string): SymbolToken[] {
+export function symbolTokens(source: string, unitNames?: ReadonlySet<string>): SymbolToken[] {
+  const { quantitySuffix } = patternsFor(unitNames);
   const assignment = assignmentOperator.exec(source);
   const offset = assignment ? assignment.index + assignment[0].length : 0;
   const body = source.slice(offset);
@@ -488,10 +500,11 @@ export function setTokenRole(
   source: string,
   token: SymbolToken,
   role: "auto" | "variable" | "unit" | "constant",
+  unitNames?: ReadonlySet<string>,
 ) {
   if (token.call)
     throw new Error("O nome de uma chamada identifica uma função.");
-  if (role === "unit" && !isUnitName(token.name))
+  if (role === "unit" && !isUnitName(token.name) && !unitNames?.has(token.name))
     throw new Error("Unidade desconhecida: " + token.name);
   if (role === "constant" && !constants.has(token.name))
     throw new Error("Constante desconhecida: " + token.name);

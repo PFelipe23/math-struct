@@ -1,3 +1,4 @@
+import { resolveUnits } from "../core/units";
 import {
   createContext,
   createElement,
@@ -12,7 +13,7 @@ import type { MathfieldElement } from "mathlive";
 import { EditorFrame, type ActiveEditor } from "./InlineEditor";
 import { handleMathSelection } from "./mathSelection";
 import { expressionLatex, mathName, visibleGlobals, type Result } from "../core/engine";
-import { MathFunctionHelp, MathSuggestions } from "./MathAssistance";
+import { MathSymbolHelp, MathSuggestions } from "./MathAssistance";
 import { useMathAssistance } from "./useMathAssistance";
 import { SymbolTools } from "./SymbolTools";
 import { DEFAULT_INDEX_BASE, type Worksheet, type MathAppearance } from "../core/model";
@@ -125,6 +126,7 @@ export function VisualEditor({
     [globalsOpen, symbolDocument, target.id, liveDraft],
   );
   const rawLatex = useRef(sourceFormat === "latex");
+  const { names: unitNames } = resolveUnits(symbolDocument?.customUnits);
   const firstIndex = symbolDocument?.indexBase ?? DEFAULT_INDEX_BASE;
   const draft = useRef(source),
     initialLatex = useRef("");
@@ -158,7 +160,7 @@ export function VisualEditor({
           rawLatex.current || !draft.current
             ? draft.current
             : styledMath(
-                expressionLatex(draft.current, undefined, true),
+                expressionLatex(draft.current, undefined, true, unitNames),
                 appearance,
               );
       } catch (e) {
@@ -194,7 +196,7 @@ export function VisualEditor({
     if (mode === "matrix") validateMatrixDraft(cellDraft!, firstIndex);
     const s = value();
     if (s.length > 1200) throw new Error("A equação excede 1200 caracteres.");
-    if (s.trim()) tree(statement(s).body);
+    if (s.trim()) tree(statement(s).body, unitNames);
     return { source: s, sourceFormat: undefined };
   }
   function keepDraft() {
@@ -223,7 +225,7 @@ export function VisualEditor({
       const nextSource = value();
       if (mode === "matrix" && next === "visual") validateMatrixDraft(cellDraft!, firstIndex);
       if (next === "visual" && nextSource.trim())
-        expressionLatex(nextSource, undefined, true);
+        expressionLatex(nextSource, undefined, true, unitNames);
       rawLatex.current = false;
       draft.current = nextSource;
       setLinear(nextSource);
@@ -241,7 +243,7 @@ export function VisualEditor({
     // remain intact when it cannot yet be reconstructed with a new role.
     const latex =
       mode === "visual"
-        ? styledMath(expressionLatex(next, undefined, true), appearance)
+        ? styledMath(expressionLatex(next, undefined, true, unitNames), appearance)
         : undefined;
     setLinear(next);
     setLiveDraft({ source: next, sourceFormat: undefined });
@@ -389,7 +391,7 @@ export function VisualEditor({
       )}
       {assistance.request &&
         (assistance.request.help ? (
-          <MathFunctionHelp
+          <MathSymbolHelp
             id={assistance.listId + "-help"}
             item={assistance.request.items[assistance.request.active]}
             allowExample={!assistance.request.target.existingCall}

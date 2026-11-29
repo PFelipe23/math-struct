@@ -52,16 +52,19 @@ export function MathSuggestions({
           </li>
         ))}
       </ul>
-      {items[active]?.kind === "builtin" && (
+      {(items[active]?.kind === "builtin" ||
+        items[active]?.kind === "unit") && (
         <button type="button" className="text-button" onClick={onHelp}>
-          Ajuda da função (F1)
+          {items[active].kind === "unit"
+            ? "Ajuda da unidade (F1)"
+            : "Ajuda da função (F1)"}
         </button>
       )}
     </div>
   );
 }
 
-export function MathFunctionHelp({
+export function MathSymbolHelp({
   id,
   item,
   allowExample,
@@ -78,31 +81,40 @@ export function MathFunctionHelp({
   useLayoutEffect(() => {
     title.current?.focus({ preventScroll: true });
   }, []);
-  const help = nativeFunctions.get(item.name)!;
+  const help =
+    item.kind === "builtin" ? nativeFunctions.get(item.name) : undefined;
   return (
     <section
       className="math-assistance math-function-help"
       aria-labelledby={id}
     >
       <h4 ref={title} id={id} tabIndex={-1}>
-        {help.description}
+        {help?.description ?? `Unidade ${item.name}`}
       </h4>
-      <code>{functionSignature(item.name, help)}</code>
-      <p>{help.domain}</p>
-      <p>
-        Exemplo <code>{help.example}</code>
-      </p>
+      {help ? (
+        <>
+          <code>{functionSignature(item.name, help)}</code>
+          <p>{help.domain}</p>
+          <p>
+            Exemplo <code>{help.example}</code>
+          </p>
+        </>
+      ) : (
+        <p>{item.detail}</p>
+      )}
       <div className="inline-tools">
         <button type="button" onClick={() => onInsert()}>
-          Inserir modelo
+          {help ? "Inserir modelo" : "Inserir unidade"}
         </button>
-        <button
-          type="button"
-          disabled={!allowExample}
-          onClick={() => onInsert(help.example)}
-        >
-          Inserir exemplo
-        </button>
+        {help && (
+          <button
+            type="button"
+            disabled={!allowExample}
+            onClick={() => onInsert(help.example)}
+          >
+            Inserir exemplo
+          </button>
+        )}
         <button type="button" onClick={onClose}>
           Voltar à fórmula
         </button>
