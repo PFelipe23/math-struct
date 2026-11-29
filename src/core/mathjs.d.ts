@@ -16,6 +16,7 @@ declare module "mathjs/lib/browser/math.js" {
     fn?: { type: string; name: string } | string;
     args?: MathNode[];
     content?: MathNode;
+    piecewise?: boolean;
     toTex(options?: { parenthesis?: string; implicit?: string }): string;
     toJSON(): unknown;
   }
@@ -23,6 +24,10 @@ declare module "mathjs/lib/browser/math.js" {
     parse(source: string): MathNode;
     unit(value: number, unit: string): Unit;
     equal(a: Scalar, b: Scalar): boolean;
+    smaller(a: Scalar, b: Scalar): boolean;
+    smallerEq(a: Scalar, b: Scalar): boolean;
+    larger(a: Scalar, b: Scalar): boolean;
+    largerEq(a: Scalar, b: Scalar): boolean;
     add(a: Scalar, b: Scalar): Scalar;
     subtract(a: Scalar, b: Scalar): Scalar;
     multiply(a: Scalar, b: Scalar): Scalar;

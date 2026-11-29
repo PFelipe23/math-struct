@@ -298,6 +298,38 @@ export function VisualEditor({
           }}
         />
       )}
+      <details className="math-symbols">
+        <summary>Condições e trechos</summary>
+        <p>
+          Na entrada linear, use <code>casos{"{x <= 3; 2*x; 6}"}</code>.
+          O primeiro par contém a condição e o valor. O último valor é o senão.
+        </p>
+        {mode === "visual" && (
+          <div className="palette">
+            {[
+              ["Inserir função por trechos", "\\begin{cases}#?&#?\\\\#?&\\text{senão}\\end{cases}"],
+              ["Inserir dois trechos e senão", "\\begin{cases}#?&#?\\\\#?&#?\\\\#?&\\text{senão}\\end{cases}"],
+              ["≤", "\\le"],
+              ["≥", "\\ge"],
+              ["≠", "\\ne"],
+              ["E (∧)", "\\land"],
+              ["OU (∨)", "\\lor"],
+              ["NÃO (¬)", "\\neg"],
+            ].map(([label, latex]) => (
+              <button key={label} type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  const input = field.current;
+                  input?.insert(latex, { selectionMode: "placeholder" });
+                  input?.focus();
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </details>
       <SymbolTools
         source={liveSource}
         doc={symbolDocument}

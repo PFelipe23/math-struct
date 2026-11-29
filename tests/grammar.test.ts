@@ -47,7 +47,7 @@ describe("fronteiras da notação editável", () => {
     expect(() => fromLatex(raw)).toThrow(message);
   });
 
-  it.each(["3 ==", "A :=", "sqrt()", "x[1]", "v.componente(2)", "1 < 2"])(
+  it.each(["3 ==", "A :=", "sqrt()", "x[1]", "v.componente(2)", "1 < 2 < 3"])(
     "mantém %s sem árvore executável",
     (source) => {
       expect(formulaSyntax(source)).toBeUndefined();

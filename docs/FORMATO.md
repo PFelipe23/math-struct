@@ -60,7 +60,9 @@ Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar co
 
 A expressão `source` é a origem editável. Ao salvar uma equação reconhecida, o escritor também inclui `syntax`, com `name`, `parameters` e `expression`. Os nós da expressão representam número (`n`), nome (`symbol`), unidade explícita (`unit`), operação (`op` e `args`) ou chamada (`call` e `args`). Uma região em edição pode ter uma expressão incompleta. O leitor reconstrói a árvore a partir de `source`.
 
-Um `=` final acrescenta `evaluate: true` em `syntax`. Uma comparação usa o nó de operação `==`. A atribuição continua identificada por `name` e `parameters`. A apresentação do produto é `dot` por padrão ou `juxtaposed` para omitir o ponto.
+Um `=` final acrescenta `evaluate: true` em `syntax`. A igualdade usa o nó de operação `==`. A atribuição continua identificada por `name` e `parameters`. A apresentação do produto é `dot` por padrão ou `juxtaposed` para omitir o ponto.
+
+Uma expressão por trechos usa o nó `{ "cases": [...], "otherwise": ... }` em `syntax.expression`. Cada item de `cases` tem `condition` e `value`, na ordem de avaliação. Os operadores de comparação e os predicados compostos usam `op` e `args`. O ramo escolhido é calculado ao abrir a memória.
 
 Um rascunho linear incompleto guarda a fonte original. Um rascunho visual guarda o LaTeX do MathLive em `source` e traz `sourceFormat: "latex"`. Ambos podem ser reabertos no editor. A árvore é publicada quando a fórmula tem representação. [Gramática da folha](GRAMATICA.md)
 

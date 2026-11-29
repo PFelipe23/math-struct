@@ -20,6 +20,7 @@ import { fromLatex } from "./latex";
 import {
   builtins,
   canonicalNames,
+  comparisons,
   reservedName,
   constants,
   greekNames,
@@ -52,7 +53,7 @@ function unitKey(name: string) {
   return name === "tf" ? "kgf" : name.replace(/^([cm]*m)([23])$/, "$1^$2");
 }
 function ordinaryUnit(name: string): Unit {
-  if (!isUnitName(name)) throw new Error(`Unidade desconhecida: ${name}.`);
+  if (!isUnitName(name)) throw new InvalidBinding(`Unidade desconhecida: ${name}.`);
   return math.unit(name === "tf" ? 1000 : 1, unitKey(name));
 }
 function unitQuantity(name: string): Value {
@@ -104,7 +105,14 @@ export interface DiagnosticStep {
 interface EvaluationSite {
   regionId: string;
   root: MathNode;
+  branches?: BranchChoice[];
 }
+export interface BranchChoice {
+  regionId: string;
+  branch: number | null;
+}
+export const branchLabel = ({ branch }: BranchChoice) =>
+  branch === null ? "Senão" : "Trecho " + branch;
 class TracedError extends Error {
   constructor(
     readonly step: DiagnosticStep,
@@ -167,6 +175,7 @@ export interface Result extends DefinitionReferences {
   number?: number;
   unit?: string;
   temperatureKind?: Temperature["kind"];
+  branches?: BranchChoice[];
   display?: string;
   substitution?: string;
   error?: string;
@@ -176,6 +185,7 @@ export interface Result extends DefinitionReferences {
 }
 export interface Curve {
   points: (readonly [number, number] | null)[];
+  branches?: (readonly BranchChoice[] | null)[];
   xUnit: string;
   yUnit: string;
 }
@@ -216,6 +226,11 @@ function numeric(a: Value): number {
   if (typeof v !== "number")
     throw new Error("A função requer um valor adimensional.");
   return v;
+}
+function predicate(value: Value) {
+  if (typeof value !== "number")
+    throw new Error("A condição requer um valor adimensional.");
+  return value !== 0;
 }
 export function measure(value: Value, target = "") {
   const v = finite(value);
@@ -293,11 +308,27 @@ function scalarOperation(op: string, args: Scalar[]): Scalar {
       return math.divide(a, b);
     case "^":
       return math.pow(a, numeric(b));
-    case "==":
-      return math.equal(a, b) ? 1 : 0;
     default:
       throw new Error("Operador fora do conjunto numérico desta versão.");
   }
+}
+const compareScalars = {
+  "==": math.equal,
+  "!=": (left: Scalar, right: Scalar) => !math.equal(left, right),
+  "<": math.smaller,
+  "<=": math.smallerEq,
+  ">": math.larger,
+  ">=": math.largerEq,
+};
+function compare(op: string, a: Value, b: Value): number {
+  if (isTemperature(a) || isTemperature(b)) {
+    if (!isTemperature(a) || !isTemperature(b))
+      throw new Error("Grandezas incompatíveis na comparação. Confira as dimensões.");
+    if (a.kind !== b.kind)
+      throw new Error("Compare duas temperaturas absolutas ou duas variações.");
+    return compare(op, a.kelvin, b.kelvin);
+  }
+  return compareScalars[op as keyof typeof compareScalars](a, b) ? 1 : 0;
 }
 function asScalar(value: Value): Scalar {
   if (!isTemperature(value)) return value;
@@ -309,6 +340,7 @@ function asScalar(value: Value): Scalar {
 }
 function operate(op: string, args: Value[]): Value {
   const [a, b] = args;
+  if (comparisons.has(op)) return compare(op, a, b);
   if (!isTemperature(a) && !isTemperature(b))
     return scalarOperation(op, args as Scalar[]);
   if (args.length === 1 && isTemperature(a)) {
@@ -319,18 +351,11 @@ function operate(op: string, args: Value[]): Value {
       );
     return thermalValue(-a.kelvin, a);
   }
-  if (op === "+" || op === "-" || op === "==") {
+  if (op === "+" || op === "-") {
     if (!isTemperature(a) || !isTemperature(b))
       throw new Error(
         "Temperatura e grandeza de outra dimensão são incompatíveis nesta operação.",
       );
-    if (op === "==") {
-      if (a.kind !== b.kind)
-        throw new Error(
-          "Compare duas temperaturas absolutas ou duas variações.",
-        );
-      return math.equal(a.kelvin, b.kelvin) ? 1 : 0;
-    }
     return combineTemperatures(op, a, b);
   }
   if (isTemperature(a) && typeof b === "number" && (op === "*" || op === "/"))
@@ -441,7 +466,7 @@ function symbol(name: string, scope: Scope, refs: DefinitionReferences): Value {
         binding.diagnostic,
       );
     if (binding.value === undefined)
-      throw new Error(`Informe os argumentos de ${name}.`);
+      throw new InvalidBinding(`Informe os argumentos de ${name}.`);
     return binding.value;
   }
   if (!explicit && constants.has(name)) {
@@ -495,9 +520,25 @@ function visit(
       return finite(node.value);
     }
     if (node.type === "SymbolNode") return symbol(node.name!, scope, refs);
+    if (node.piecewise) {
+      const args = node.args!;
+      let index = 0;
+      for (; index < args.length - 1; index += 2) {
+        if (atNode(site, args[index], () => predicate(next(args[index])))) break;
+      }
+      const fallback = index === args.length - 1;
+      site.branches?.push({
+        regionId: site.regionId,
+        branch: fallback ? null : index / 2 + 1,
+      });
+      return next(args[fallback ? index : index + 1]);
+    }
     if (node.type === "OperatorNode") {
+      const [left, right] = node.args!;
+      if (node.op === "not") return predicate(next(left)) ? 0 : 1;
+      if (node.op === "and") return predicate(next(left)) && predicate(next(right)) ? 1 : 0;
+      if (node.op === "or") return predicate(next(left)) || predicate(next(right)) ? 1 : 0;
       const args = node.args!.map(next);
-      const right = node.args![1];
       // Attaching a scale to a coordinate (20 °C) differs from multiplying a
       // temperature variable by a scalar, which acts on its value in kelvin.
       if (
@@ -533,7 +574,7 @@ function visit(
         local,
         refs,
         budget,
-        { regionId: fn.id, root: fn.node },
+        { ...site, regionId: fn.id, root: fn.node },
         depth + 1,
       );
     }
@@ -549,14 +590,23 @@ function references(
   refs: DefinitionReferences,
   site: EvaluationSite,
   depth = 0,
+  deferred = false,
 ) {
   atNode(site, n, () => {
     if (depth > 64) throw new Error("Expressão muito profunda.");
+    function inspect(read: () => unknown) {
+      try {
+        read();
+      } catch (error) {
+        if (!deferred || !(error instanceof UnresolvedName || error instanceof InvalidBinding))
+          throw error;
+      }
+    }
     if (
       n.type === "SymbolNode" &&
       !params.includes(n.name!.replace(/^v__/, ""))
     )
-      symbol(n.name!, scope, refs);
+      inspect(() => symbol(n.name!, scope, refs));
     else if (
       n.type === "SymbolNode" &&
       params.includes(n.name!.replace(/^v__/, ""))
@@ -568,7 +618,12 @@ function references(
       });
     else if (n.type === "FunctionNode" && typeof n.fn === "object") {
       const name = n.fn.name;
-      if (!builtins.has(name)) resolveFunction(name, scope, refs);
+      if (n.piecewise) {
+        for (const c of n.args!)
+          references(c, scope, params, refs, site, depth + 1, true);
+        return;
+      }
+      if (!builtins.has(name)) inspect(() => resolveFunction(name, scope, refs));
       else recordSymbol(refs, { name, role: "builtin" });
     } else if (
       ![
@@ -581,12 +636,16 @@ function references(
       throw new Error("Tipo de expressão não suportado.");
     if (
       n.type === "OperatorNode" &&
-      !["+", "-", "*", "/", "^", "=="].includes(n.op!)
+      !comparisons.has(n.op!) &&
+      !["+", "-", "*", "/", "^", "and", "or", "not"].includes(n.op!)
     )
       throw new Error("Operador não suportado.");
-    for (const c of n.args ?? [])
-      references(c, scope, params, refs, site, depth + 1);
-    if (n.content) references(n.content, scope, params, refs, site, depth + 1);
+    n.args?.forEach((c, i) =>
+      references(c, scope, params, refs, site, depth + 1,
+        deferred || (i === 1 && (n.op === "and" || n.op === "or")),
+      ),
+    );
+    if (n.content) references(n.content, scope, params, refs, site, depth + 1, deferred);
   });
 }
 export function texUnit(u: string) {
@@ -624,7 +683,7 @@ export function tex(
     return n === focus?.node &&
       !(
         focus.operator &&
-        ["+", "-", "==", "*"].includes(n.op!) &&
+        (comparisons.has(n.op!) || ["+", "-", "*"].includes(n.op!)) &&
         n.args?.length === 2
       )
       ? "\\boxed{" + fragment + "}"
@@ -651,6 +710,13 @@ export function tex(
       return "\\htmlData{ms-role=" + role + "}{" + out + "}";
     }
     const args = n.args!;
+    if (n.piecewise) {
+      const rows = [];
+      for (let i = 0; i < args.length - 1; i += 2)
+        rows.push(write(args[i + 1]) + "&" + (semantic ? "" : "\\text{se }") + write(args[i]));
+      rows.push(write(args.at(-1)!) + "&\\text{senão}");
+      return "\\begin{cases}" + rows.join("\\\\") + "\\end{cases}";
+    }
     if (n.type === "FunctionNode" && typeof n.fn === "object") {
       const name = n.fn.name;
       if (name === "sqrt" && args.length === 1)
@@ -668,17 +734,20 @@ export function tex(
     const op = n.op!;
     const rank = operatorRank(op, args.length);
     let out: string;
-    if (args.length === 1) out = op + write(args[0], rank);
+    if (args.length === 1) out = (op === "not" ? "\\neg " : op) + write(args[0], rank);
     else if (op === "/")
       out = "\\frac{" + write(args[0]) + "}{" + write(args[1]) + "}";
     else if (op === "^")
       out = "{" + write(args[0], rank + 1) + "}^{" + write(args[1]) + "}";
     else {
-      let sign = op === "==" ? "=" : op;
+      let sign = ({
+        "==": "=", "!=": "\\ne ", "<=": "\\le ", ">=": "\\ge ",
+        and: "\\land ", or: "\\lor ",
+      } as Record<string, string>)[op] ?? op;
       // Offer breaks only between outer additive or comparison operands. Fractions,
       // products with units, powers, function arguments and unary signs stay intact.
       const breakable =
-        atLine && rank >= parent && ["+", "-", "=="].includes(op);
+        atLine && rank >= parent && (comparisons.has(op) || ["+", "-"].includes(op));
       let right = write(args[1], rank + 1, breakable);
       if (op === "*") {
         const quantity =
@@ -690,7 +759,7 @@ export function tex(
       if (n === focus?.node && focus.operator)
         sign = "\\boxed{" + (op === "*" ? "\\cdot" : sign) + "}";
       out =
-        write(args[0], rank + (op === "==" ? 1 : 0), breakable) +
+        write(args[0], rank + (comparisons.has(op) ? 1 : 0), breakable) +
         (breakable ? "\u200b" : "") +
         sign +
         right;
@@ -809,12 +878,13 @@ function equation(b: Equation, scope: Scope): Result {
         fn: { id: b.id, params: s.params, node: n, scope: definitionScope },
       });
     } else {
+      const branches: BranchChoice[] = [];
       const value = visit(
         n,
         scope,
         result,
         { left: 6000 },
-        { regionId: b.id, root: n },
+        { regionId: b.id, root: n, branches },
       );
       const v = measure(value, b.unit);
       Object.assign(result, {
@@ -825,6 +895,7 @@ function equation(b: Equation, scope: Scope): Result {
         display:
           numberText(v.n, b.precision) + (v.u ? " " + unitText(v.u) : ""),
       });
+      if (branches.length) result.branches = branches;
       if (b.substitution && result.dependencies.size) {
         result.printSubstitution = tex(
           n,
@@ -862,8 +933,8 @@ function graph(b: Plot, scope: Scope): Result {
     if (!identifier.test(variable) || reservedName(variable))
       throw new Error("Informe a variável do eixo horizontal.");
     const budget = { left: 125000 };
-    const evaluate = (root: MathNode, bindings: Scope) =>
-      visit(root, bindings, result, budget, { regionId: b.id, root });
+    const evaluate = (root: MathNode, bindings: Scope, branches?: BranchChoice[]) =>
+      visit(root, bindings, result, budget, { regionId: b.id, root, branches });
     const first = evaluate(tree(b.start), scope),
       last = evaluate(tree(b.end), scope);
     const lo = measure(first, b.xUnit),
@@ -880,6 +951,7 @@ function graph(b: Plot, scope: Scope): Result {
     const n = tree(b.expression);
     references(n, scope, [variable], result, { regionId: b.id, root: n });
     const points: Curve["points"] = [],
+      branchPoints: NonNullable<Curve["branches"]> = [],
       local = new Map(scope);
     let yUnit: string | undefined;
     const xTemperature = thermalUnit(thermalNotation(lo.u));
@@ -895,21 +967,25 @@ function graph(b: Plot, scope: Scope): Result {
             : x,
       });
       let v: Value;
+      const branches: BranchChoice[] = [];
       try {
-        v = evaluate(n, local);
+        v = evaluate(n, local, branches);
       } catch (e) {
         cause ??= e;
         points.push(null);
+        branchPoints.push(null);
         continue;
       }
       const y = measure(v, yUnit ?? b.yUnit);
       yUnit ??= y.u;
       points.push([x, y.n]);
+      branchPoints.push(branches.length ? branches : null);
     }
     if (points.every((p) => p === null))
       throw cause ?? new Error("Nenhum valor real no domínio.");
     result.plot = {
       points,
+      ...(branchPoints.some(Boolean) ? { branches: branchPoints } : {}),
       xUnit: unitText(lo.u),
       yUnit: unitText(yUnit ?? ""),
     };

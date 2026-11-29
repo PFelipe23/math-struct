@@ -1059,6 +1059,12 @@ kbd {
   font-size: var(--math-size, 20px);
   --selection-background-color: #d9d2f2;
 }
+.case-selection {
+  margin: 2px 0;
+  font-size: .75rem;
+  color: #535d70;
+}
+.chart:focus-visible { outline: 2px solid var(--purple); }
 .math-symbols {
   padding-inline: 4px;
   font-size: 11px;

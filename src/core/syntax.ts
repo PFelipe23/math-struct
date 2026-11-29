@@ -127,6 +127,19 @@ export function isUnitName(name: string) {
   return units.has(name);
 }
 const trees = new Map<string, { node: MathNode; expression: Syntax }>();
+function lowerCases(source: string, name: string) {
+  const braces: boolean[] = [];
+  let invalid = false;
+  const lowered = source.replace(/(?<![\p{L}\p{N}\p{M}_@$])casos\s*\{|[{}]/gu, (token) => {
+    if (token === "}" && braces.length === 0) invalid = true;
+    if (token === "}") return braces.pop() ? ")" : "}";
+    const isCase = token !== "{";
+    braces.push(isCase);
+    return isCase ? name + "(" : token;
+  });
+  if (invalid || braces.length) throw new Error("Confira as chaves da expressão.");
+  return lowered;
+}
 function parsed(source: string) {
   const norm = normal(source);
   if (!norm || norm.length > 1200)
@@ -134,6 +147,10 @@ function parsed(source: string) {
   const cached = trees.get(norm);
   if (cached) return cached;
   const tagged = norm
+    .replace(/≥|≤|≠|&&|\|\||[∧∨¬]/g, (op) =>
+      ({ "≥": ">=", "≤": "<=", "≠": "!=", "&&": " and ", "∧": " and ",
+        "||": " or ", "∨": " or ", "¬": " not " })[op] ?? op,
+    )
     .replace(/(?<![=!<>:])=(?!=)/g, "==")
     .replace(
       /([@$])([\p{L}][\p{L}\p{N}\p{M}_]*)/gu,
@@ -147,7 +164,9 @@ function parsed(source: string) {
   // math.js accepts only part of Unicode's identifier repertoire. Token aliases
   // let the worksheet own its naming rules without exposing parser internals.
   const aliases = new Map<string, string>();
-  const input = tagged.replace(
+  let casesName = "mathstruct__cases";
+  while (tagged.includes(casesName)) casesName += "x";
+  const input = lowerCases(tagged, casesName).replace(
     /(?<![\p{L}\p{N}\p{M}_])[\p{L}][\p{L}\p{N}\p{M}_]*/gu,
     (name) => {
       if (/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return name;
@@ -162,6 +181,8 @@ function parsed(source: string) {
     node = math.parse(input);
     function restore(n: MathNode) {
       if (n.name && aliases.has(n.name)) n.name = aliases.get(n.name)!;
+      if (n.type === "FunctionNode" && typeof n.fn === "object" && n.fn.name === casesName)
+        n.piecewise = true;
       if (typeof n.fn === "object" && aliases.has(n.fn.name))
         n.fn.name = aliases.get(n.fn.name)!;
       n.args?.forEach(restore);
@@ -213,16 +234,14 @@ export function statement(source: string) {
     throw new Error("Confira os argumentos da função.");
   return { name: match[1], params, evaluate, body: clean.slice(at + 2).trim() };
 }
+export const comparisons = new Set(["==", "!=", "<", "<=", ">", ">="]);
 const binaryRanks = new Map([
-  ["==", 1],
-  ["+", 2],
-  ["-", 2],
-  ["*", 3],
-  ["/", 3],
-  ["^", 5],
+  ["or", 1], ["and", 2],
+  ...[...comparisons].map((op): [string, number] => [op, 3]),
+  ["+", 4], ["-", 4], ["*", 5], ["/", 5], ["^", 7],
 ]);
 export function operatorRank(op: string, arity: number) {
-  return arity === 1 ? 4 : binaryRanks.get(op)!;
+  return arity === 1 ? 6 : binaryRanks.get(op)!;
 }
 export type Syntax =
   | { n: number }
@@ -230,6 +249,7 @@ export type Syntax =
   | { unit: string }
   | { variable: string }
   | { constant: string }
+  | { cases: { condition: Syntax; value: Syntax }[]; otherwise: Syntax }
   | { op: string; args: Syntax[] }
   | { call: string; args: Syntax[] };
 function expression(node: MathNode, depth = 0): Syntax {
@@ -250,7 +270,15 @@ function expression(node: MathNode, depth = 0): Syntax {
           ? { constant: node.name }
           : { symbol: node.name! };
   const args = (node.args ?? []).map((a) => expression(a, depth + 1));
-  if (node.type === "OperatorNode" && binaryRanks.has(node.op!))
+  if (node.piecewise) {
+    if (args.length < 3 || args.length % 2 !== 1)
+      throw new Error("Informe uma condição, seu valor e uma alternativa final em casos{…}.");
+    const cases = [];
+    for (let i = 0; i < args.length - 1; i += 2)
+      cases.push({ condition: args[i], value: args[i + 1] });
+    return { cases, otherwise: args.at(-1)! };
+  }
+  if (node.type === "OperatorNode" && (binaryRanks.has(node.op!) || node.op === "not"))
     return { op: node.op!, args };
   if (
     node.type === "FunctionNode" &&
@@ -289,6 +317,10 @@ function linearExpression(node: Syntax, parent = 0): string {
   if ("unit" in node) return "@" + unitSpelling(node.unit);
   if ("variable" in node) return "$" + node.variable;
   if ("constant" in node) return node.constant;
+  if ("cases" in node) {
+    const pieces = node.cases.flatMap(({ condition, value }) => [condition, value]);
+    return "casos{" + [...pieces, node.otherwise].map((part) => linearExpression(part)).join("; ") + "}";
+  }
   if ("call" in node)
     return (
       node.call +
@@ -299,7 +331,8 @@ function linearExpression(node: Syntax, parent = 0): string {
   const { op, args } = node;
   const rank = operatorRank(op, args.length);
   let out: string;
-  if (args.length === 1) out = op + linearExpression(args[0], rank);
+  if (args.length === 1)
+    out = (op === "not" ? "not " : op) + linearExpression(args[0], rank);
   else if (
     op === "*" &&
     "n" in args[0] &&
@@ -310,10 +343,11 @@ function linearExpression(node: Syntax, parent = 0): string {
   else {
     const left = linearExpression(
       args[0],
-      rank + (op === "^" || op === "==" ? 1 : 0),
+      rank + (op === "^" || comparisons.has(op) ? 1 : 0),
     );
     const right = linearExpression(args[1], rank + (op === "^" ? 0 : 1));
-    out = left + (op === "^" ? op : " " + op + " ") + right;
+    const sign = op === "and" ? "&&" : op === "or" ? "||" : op;
+    out = left + (op === "^" ? sign : " " + sign + " ") + right;
   }
   return rank < parent ? "(" + out + ")" : out;
 }
@@ -351,7 +385,9 @@ export function symbolTokens(source: string): SymbolToken[] {
     ...body.matchAll(
       /(?:(?<![\p{L}\p{N}\p{M}_])|(?<=\d)(?=Δ(?:°[CF]|K)|°[CF]))([@$]?)((?:Δ|Delta)?°[CF]|[\p{L}][\p{L}\p{N}\p{M}_]*)/gu,
     ),
-  ].map((m) => ({
+  ].filter((m) => m[1] || m[2] !== "casos" ||
+    !body.slice(m.index! + m[0].length).trimStart().startsWith("{")
+  ).map((m) => ({
     name: thermalNotation(canonicalNames(m[2])),
     prefix: m[1],
     start: offset + m.index!,

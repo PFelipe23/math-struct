@@ -32,7 +32,7 @@ import { LayoutOverlay } from "./LayoutOverlay";
 import type { Guide, RegionBox, RulerUnit } from "./layout";
 import type { Bounds } from "./viewport";
 import { groupDelta, intersects } from "./selection";
-import { texValue, type Result } from "../core/engine";
+import { branchLabel, texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
 import { MathView, PrintMath, VisualEditor } from "./MathView";
 import {
@@ -130,6 +130,11 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
           </>
         )}
       </div>
+      {!!r?.branches?.length && (
+        <p className="case-selection">
+          {r.branches.length === 1 ? "Ramo usado" : "Ramos usados"} · {r.branches.map(branchLabel).join(", ")}
+        </p>
+      )}
       {r?.substitution && (
         <div className="substituted">
           {printing && r.printSubstitution ? (

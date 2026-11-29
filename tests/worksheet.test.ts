@@ -87,7 +87,7 @@ describe("cálculo verificável", () => {
     "foo(2)",
     "dados[2]",
     "x.a",
-    "1 < 2",
+    "1 < 2 < 3",
   ])("marca erro em %s", (s) => expect(result(s).error).toBeTruthy());
   it("rejeita saída incompatível", () =>
     expect(result("2 m", "kN").error).toBeTruthy());
