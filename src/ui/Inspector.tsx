@@ -1,3 +1,4 @@
+import { CalculationDiagnostics } from "./CalculationDiagnostics";
 import { SymbolMeanings } from "./SymbolTools";
 import { useState } from "react";
 import { manualLineBreak } from "./InlineEditor";
@@ -13,8 +14,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { ordered, type Block, type Sheet, type Worksheet } from "../core/model";
+import { ordered, type Block, type IndexBase, type Sheet, type Worksheet } from "../core/model";
 import type { Result } from "../core/engine";
+import { RootReportView } from "./RootReport";
 
 export const kindName = {
   equation: "Equação",
@@ -92,11 +94,13 @@ interface Props {
   onOrder: (dir: number) => void;
   onRemovePage: () => void;
   onDoc: (title: string) => void;
+  onIndexBase: (base: IndexBase) => void;
   onPage: (name: string) => void;
   onEdit: () => void;
   onImage: () => void;
   onDelete: () => void;
   onJump: (id: string) => void;
+  onDiagnosticJump: (id: string) => void;
   onClose: () => void;
   onSummary: (id: string) => void;
 }
@@ -111,14 +115,17 @@ export function Inspector({
   onOrder,
   onRemovePage,
   onDoc,
+  onIndexBase,
   onPage,
   onEdit,
   onImage,
   onDelete,
   onJump,
+  onDiagnosticJump,
   onClose,
   onSummary,
 }: Props) {
+  const [investigation, setInvestigation] = useState("");
   const r = b && !pendingEquation ? results.get(b.id) : undefined;
   const input = (prop: string, value: string) =>
     update({ [prop]: value }, prop);
@@ -145,6 +152,16 @@ export function Inspector({
             onChange={onDoc}
             max={140}
           />
+          <label className="field">
+            Base dos índices
+            <select
+              value={doc.indexBase}
+              onChange={(e) => onIndexBase(e.target.value === "0" ? 0 : 1)}
+            >
+              <option value={1}>1 · Primeiro elemento em v[1]</option>
+              <option value={0}>0 · Primeiro elemento em v[0]</option>
+            </select>
+          </label>
           {paged && (
             <>
               <Field
@@ -186,6 +203,16 @@ export function Inspector({
       ) : (
         <div className="inspector-content" key={b.id}>
           <div className="panel-kicker">{kindName[b.kind]}</div>
+          {!pendingEquation && (
+            <CalculationDiagnostics
+              blocks={doc.blocks}
+              results={results}
+              selected={b.id}
+              investigation={investigation}
+              onInvestigate={setInvestigation}
+              onJump={onDiagnosticJump}
+            />
+          )}
           <label className="switch">
             <input
               type="checkbox"
@@ -243,6 +270,18 @@ export function Inspector({
                   </select>
                 </label>
               </div>
+              <details className="geometry">
+                <summary>Temperaturas e variações</summary>
+                <p>
+                  Escreva temperaturas em °C, °F ou K. Para variações, use Δ°C,
+                  Δ°F ou ΔK.
+                </p>
+                <p>
+                  Subtraia duas temperaturas para obter uma variação. Some ou
+                  subtraia uma variação para ajustar uma temperatura. Por
+                  exemplo, 20 °C + 18 Δ°F resulta em 30 °C.
+                </p>
+              </details>
               <label className="field">
                 Multiplicação na folha
                 <select
@@ -336,6 +375,8 @@ export function Inspector({
                   Confirme a edição para recalcular o resultado.
                 </p>
               )}
+              {r?.scope === "global" && <p className="hint">Definição global</p>}
+              {r?.roots?.map((report, i) => <RootReportView key={i} report={report} />)}
               {r?.error ? (
                 <p className="error">{r.error}</p>
               ) : (
@@ -345,6 +386,14 @@ export function Inspector({
                       <Eye size={13} /> Resultado
                     </span>
                     <strong>{r.display}</strong>
+                    {r.matrixSize && <small>Matriz {r.matrixSize.height} × {r.matrixSize.width}</small>}
+                    {r.temperatureKind && (
+                      <small>
+                        {r.temperatureKind === "absolute"
+                          ? "Temperatura absoluta"
+                          : "Variação de temperatura"}
+                      </small>
+                    )}
                     <button
                       className="text-button"
                       onClick={() => onSummary(b.id)}

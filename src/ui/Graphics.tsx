@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { numberText, type Curve } from "../core/engine";
+import { branchLabel, numberText, type Curve } from "../core/engine";
 
 export function Sketch({ kind }: { kind: string }) {
   const beam = kind === "sketch:beam";
@@ -129,23 +129,61 @@ export function Chart({
   }
   if (line.length) chunks.push(line);
   const marked = hover === null ? null : curve.points[hover];
+  const last = curve.points.length - 1;
+  const markedBranches = (hover === null ? undefined : curve.branches?.[hover])
+    ?.map(branchLabel).join(", ");
+  const markedValue = marked && [numberText(marked[1]), curve.yUnit].filter(Boolean).join(" ");
+  const markedText = [markedValue, markedBranches].filter(Boolean).join(" · ");
+  const nearRight = marked && X(marked[0]) > W / 2;
   return (
     <svg
       className="chart"
       viewBox={`0 0 ${W} ${H}`}
       role="img"
       aria-label={`Gráfico XY, ${variable} de ${numberText(xmin)} a ${numberText(xmax)} ${curve.xUnit}, valores entre ${numberText(low)} e ${numberText(high)} ${curve.yUnit}`}
+      aria-description={curve.branches && (marked
+        ? `${variable} = ${numberText(marked[0])} · ${markedText}`
+        : "Use as setas para consultar as amostras e os ramos." )}
+      tabIndex={curve.branches ? 0 : undefined}
+      onFocus={() => {
+        if (curve.branches && hover === null) setHover(curve.points.findIndex(Boolean));
+      }}
+      onBlur={() => setHover(null)}
+      onKeyDown={(e) => {
+        if (!curve.branches || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const direction = e.key === "ArrowLeft" || e.key === "End" ? -1 : 1;
+        const start = e.key === "Home" ? 0 : e.key === "End" ? last : (hover ?? 0) + direction;
+        for (let i = start; i >= 0 && i <= last; i += direction) {
+          if (!curve.points[i]) continue;
+          setHover(i);
+          break;
+        }
+      }}
       onPointerMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
+        const pointerX = ((e.clientX - rect.left) * W) / rect.width;
+        if (curve.branches) {
+          let closest = -1, distance = Infinity;
+          curve.points.forEach((point, index) => {
+            if (!point) return;
+            const distanceToPoint = Math.abs(pointerX - X(point[0]));
+            if (distanceToPoint < distance) {
+              closest = index;
+              distance = distanceToPoint;
+            }
+          });
+          setHover(closest);
+          return;
+        }
         setHover(
           Math.max(
             0,
             Math.min(
-              80,
+              last,
               Math.round(
-                ((((e.clientX - rect.left) * W) / rect.width - l) /
-                  (W - l - r)) *
-                  80,
+                ((pointerX - l) / (W - l - r)) * last,
               ),
             ),
           ),
@@ -212,10 +250,11 @@ export function Chart({
         <g>
           <circle cx={X(marked[0])} cy={Y(marked[1])} r="3.5" fill="#443394" />
           <text
-            x={Math.min(W - 95, X(marked[0]) + 7)}
+            x={curve.branches ? X(marked[0]) + (nearRight ? -7 : 7) : Math.min(W - 95, X(marked[0]) + 7)}
             y={Math.max(12, Y(marked[1]) - 7)}
+            textAnchor={curve.branches && nearRight ? "end" : "start"}
           >
-            {numberText(marked[1])} {curve.yUnit}
+            {markedText}
           </text>
         </g>
       )}

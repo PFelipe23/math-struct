@@ -3,11 +3,13 @@ import {
   PAPER_FORMATS,
   type PrintSettings,
   type PaperName,
+  type ReportIdentity,
 } from "./paper";
 import { formulaSyntax } from "./syntax";
 import {
   BODY_HEIGHT,
   BODY_WIDTH,
+  DEFAULT_INDEX_BASE,
   FORMAT_VERSION,
   MAX_BLOCKS,
   MAX_PAGES,
@@ -197,8 +199,8 @@ function migrateV1(d: Record<string, unknown>, ids: Set<string>) {
   };
 }
 
-function readV2(d: Record<string, unknown>, ids: Set<string>) {
-  const print = obj(d.print);
+export function readPrintSettings(raw: unknown): PrintSettings {
+  const print = obj(raw);
   if (
     typeof print.paper !== "string" ||
     !Object.hasOwn(PAPER_FORMATS, print.paper) ||
@@ -220,7 +222,39 @@ function readV2(d: Record<string, unknown>, ids: Set<string>) {
       left: num(margins.left, 0),
     };
   }
+  if (print.report !== undefined) {
+    const rawReport = obj(print.report);
+    const report: ReportIdentity = {};
+    for (const key of [
+      "project",
+      "author",
+      "revision",
+      "footer",
+      "firstHeading",
+    ] as const) {
+      if (rawReport[key] !== undefined) report[key] = str(rawReport[key], 180);
+    }
+    for (const key of ["firstDifferent", "fileName", "numbering"] as const) {
+      const value = rawReport[key];
+      if (value !== undefined) {
+        if (typeof value !== "boolean")
+          throw new Error("Opção de identificação inválida.");
+        report[key] = value;
+      }
+    }
+    if (rawReport.logo !== undefined) {
+      const logo = str(rawReport.logo, 700000);
+      if (!validImage(logo)) throw new Error("Identificação gráfica inválida.");
+      report.logo = logo;
+    }
+    settings.report = report;
+  }
   paperGeometry(settings);
+  return settings;
+}
+function readV2(d: Record<string, unknown>, ids: Set<string>) {
+  const print = obj(d.print);
+  const settings = readPrintSettings(print);
   const breaks = readPages(print.breaks).map((raw): PageBreak => {
     const page = obj(raw);
     const startY = num(page.startY, 0);
@@ -260,6 +294,9 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
     throw new Error("Versão do arquivo MathStruct inválida ou incompatível.");
   }
   const title = str(d.title, 140);
+  const indexBase = d.indexBase === undefined ? DEFAULT_INDEX_BASE : d.indexBase;
+  if (indexBase !== 0 && indexBase !== 1)
+    throw new Error("A base dos índices precisa ser 0 ou 1.");
   const ids = new Set<string>();
   const { blocks, breaks, settings } =
     d.version === 1 ? migrateV1(d, ids) : readV2(d, ids);
@@ -268,6 +305,7 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
     version: FORMAT_VERSION,
     documentId: d.documentId === undefined ? uid() : documentId(d.documentId),
     title,
+    indexBase,
     blocks,
     print: { ...settings, breaks },
   };

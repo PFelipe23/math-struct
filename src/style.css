@@ -861,6 +861,22 @@ kbd {
   margin: 7px 0;
   font-size: 21px;
 }
+.root-report {
+  margin: 12px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+.root-report h3, .root-report p, .root-report dl { margin: 0 0 6px; }
+.root-report dl div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding: 3px 0;
+}
+.root-report dd { margin: 0; font-variant-numeric: tabular-nums; }
 .text-button {
   color: var(--purple);
   font-size: 11px;
@@ -1059,6 +1075,12 @@ kbd {
   font-size: var(--math-size, 20px);
   --selection-background-color: #d9d2f2;
 }
+.case-selection, .root-summary {
+  margin: 2px 0;
+  font-size: .75rem;
+  color: #535d70;
+}
+.chart:focus-visible { outline: 2px solid var(--purple); }
 .math-symbols {
   padding-inline: 4px;
   font-size: 11px;
@@ -1067,6 +1089,36 @@ kbd {
 .math-symbols summary {
   cursor: pointer;
 }
+.global-suggestions .palette {
+  max-height: 100px;
+  overflow: auto;
+}
+.matrix-editor {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  font-size: .75rem;
+}
+.matrix-editor > label {
+  display: grid;
+  gap: 4px;
+}
+.matrix-editor input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 5px;
+  font: inherit;
+}
+.matrix-hint { margin: 0; color: var(--muted); }
+.matrix-scroll { max-height: 280px; overflow: auto; }
+.matrix-editor table { border-collapse: separate; border-spacing: 3px; width: 100%; }
+.matrix-editor th { min-width: 24px; font-weight: 600; }
+.matrix-editor td { min-width: 68px; }
+.matrix-editor input[aria-invalid] { border-color: #aa562b; }
+.matrix-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.matrix-tools button { font-size: .7rem; }
 .palette button {
   background: #f4f2f9;
   font: 14px Georgia, serif;
@@ -1396,3 +1448,74 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
 .math-assistance li small { flex-basis: 100%; font-size: inherit; overflow-wrap: anywhere; }
 .math-assistance p, .math-assistance h4 { margin: 4px 2px; }
 .math-function-help .inline-tools { margin-top: 6px; flex-wrap: wrap; }
+
+.print-diagnostics { padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.print-diagnostics h3 { margin: 0 0 8px; font-size: 1rem; }
+.print-diagnostics label { display: grid; gap: 4px; margin-bottom: 8px; }
+.print-diagnostics select { width: 100%; }
+.print-diagnostics button { margin: 2px; }
+
+:is(.print-content, .print-measure) .substituted { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; }
+:is(.print-content, .print-measure) .print-math { display: inline-block; flex: none; white-space: nowrap; }
+
+.report-settings { margin-top: 8px; font-size: 12px; }
+.report-settings summary { cursor: pointer; font-weight: 600; }
+.report-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-block: 10px; }
+.report-fields label { display: block; }
+.report-fields input[type=checkbox] { width: auto; margin-right: 4px; }
+.report-head img { display:block; width: 120px; max-width:100%; height:36px; object-fit:contain; object-position:left; margin-bottom:4px; }
+.sheet .report-head h1 { font-size:22px; line-height:30px; letter-spacing:normal; margin:0 0 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.report-foot { display:block; padding-top:6px; }
+.report-line { font:11px/15px monospace; height:15px; white-space:pre; }
+.report-folio { display:flex; gap:8px; justify-content:space-between; line-height:15px; }
+.report-folio span:first-child { display:block; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+.status button.bad-status {
+  font: inherit;
+  padding: 2px 0;
+  gap: 5px;
+}
+.calc-diagnostics {
+  border-block: 1px solid var(--line);
+  padding: 10px 0;
+  margin: 10px 0 14px;
+  font-size: 12px;
+}
+.calc-diagnostics h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.calc-diagnostics ol {
+  margin: 8px 0;
+  padding-left: 24px;
+}
+.calc-diagnostics li button,
+.calc-diagnostics details button {
+  display: block;
+  overflow-wrap: anywhere;
+  width: 100%;
+  text-align: left;
+  padding: 4px 6px;
+}
+.calc-diagnostics small {
+  display: block;
+  color: #645478;
+}
+.calc-diagnostics [aria-current="step"] {
+  background: #eeeaf6;
+  border-radius: 4px;
+}
+.calc-diagnostics summary {
+  cursor: pointer;
+  margin: 8px 0;
+}
+.diagnostic-formula {
+  overflow: auto;
+  background: #faf7f1;
+  padding: 7px;
+}
+.diagnostic-formula > span {
+  display: block;
+  font-size: 11px;
+  margin-bottom: 4px;
+}

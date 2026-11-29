@@ -7,6 +7,8 @@ export const FORMAT_VERSION = 2;
 export const MAX_PAGES = 60;
 export const MAX_BLOCKS = 650;
 export const LINE_BREAK = "\u2028";
+export type IndexBase = 0 | 1;
+export const DEFAULT_INDEX_BASE: IndexBase = 1;
 export type BlockKind = "equation" | "text" | "plot" | "image" | "summary";
 export interface Point {
   x: number;
@@ -79,6 +81,7 @@ export interface Worksheet {
   version: typeof FORMAT_VERSION;
   documentId: string;
   title: string;
+  indexBase: IndexBase;
   blocks: Block[];
   print: PrintSettings & { breaks: PageBreak[] };
 }
@@ -89,6 +92,7 @@ export function blank(): Worksheet {
     version: FORMAT_VERSION,
     documentId: uid(),
     title: "Sem título",
+    indexBase: DEFAULT_INDEX_BASE,
     blocks: [],
     print: {
       paper: "A4",
@@ -120,9 +124,9 @@ export function pageIndexAt(breaks: PageBreak[], y: number) {
   const next = breaks.findIndex((p) => p.startY > y);
   return next < 0 ? breaks.length - 1 : Math.max(0, next - 1);
 }
-export function projectPages(doc: Worksheet): Sheet[] {
+export function projectPages(doc: Worksheet, reportFileName?: string): Sheet[] {
   const { breaks } = doc.print;
-  const geometry = paperGeometry(doc.print);
+  const geometry = paperGeometry(doc.print, reportFileName);
   const pages: Sheet[] = breaks.map((p, i) => ({
     ...p,
     endY:

@@ -3,19 +3,28 @@ import {
   createElement,
   useContext,
   useEffect,
+  useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import type { MathfieldElement } from "mathlive";
 import { EditorFrame, type ActiveEditor } from "./InlineEditor";
 import { handleMathSelection } from "./mathSelection";
-import { expressionLatex, type Result } from "../core/engine";
+import { expressionLatex, mathName, visibleGlobals, type Result } from "../core/engine";
 import { MathFunctionHelp, MathSuggestions } from "./MathAssistance";
 import { useMathAssistance } from "./useMathAssistance";
 import { SymbolTools } from "./SymbolTools";
-import type { Worksheet, MathAppearance } from "../core/model";
-import { statement, tree } from "../core/syntax";
+import { DEFAULT_INDEX_BASE, type Worksheet, type MathAppearance } from "../core/model";
+import { prettyName, statement, tree } from "../core/syntax";
 import { fromLatex } from "../core/latex";
+import {
+  matrixDraftFrom,
+  matrixDraftSource,
+  MatrixEditor,
+  validateMatrixDraft,
+  type MatrixDraft,
+} from "./MatrixEditor";
 
 export const PrintMath = createContext(false);
 declare global {
@@ -85,34 +94,48 @@ export function VisualEditor({
   results: ReadonlyMap<string, Result>;
 }) {
   const host = useRef<HTMLDivElement>(null),
-    field = useRef<MathfieldElement | null>(null);
-  const input = useRef<HTMLInputElement>(null);
+    field = useRef<MathfieldElement | null>(null),
+    linearField = useRef<HTMLInputElement>(null);
   const [error, setError] = useState(""),
     [ready, setReady] = useState(false);
   const [linear, setLinear] = useState(source),
-    [mode, setMode] = useState<"visual" | "linear">(
-      target.linear ? "linear" : "visual",
+    [cellDraft, setCellDraft] = useState<MatrixDraft | null>(() => {
+      try {
+        return matrixDraftFrom(sourceFormat === "latex" ? fromLatex(source, true) : source, false);
+      } catch {
+        return null;
+      }
+    }),
+    [mode, setMode] = useState<"visual" | "linear" | "matrix">(
+      target.linear ? "linear" : cellDraft ? "matrix" : "visual",
     );
-  const [liveSource, setLiveSource] = useState(
-    sourceFormat === "latex" ? "" : source,
+  const [liveDraft, setLiveDraft] = useState({ source, sourceFormat });
+  const [globalsOpen, setGlobalsOpen] = useState(false);
+  const globalsLabel = useId();
+  const globals = useMemo(
+    () =>
+      globalsOpen && symbolDocument
+        ? visibleGlobals(
+            symbolDocument,
+            target.id,
+            liveDraft.source,
+            liveDraft.sourceFormat,
+          )
+        : [],
+    [globalsOpen, symbolDocument, target.id, liveDraft],
   );
   const rawLatex = useRef(sourceFormat === "latex");
+  const firstIndex = symbolDocument?.indexBase ?? DEFAULT_INDEX_BASE;
   const draft = useRef(source),
     initialLatex = useRef("");
-  function changeLinear(source: string) {
-    setError("");
-    setLinear(source);
-    setLiveSource(source);
-    onDraft({ source, sourceFormat: undefined });
-  }
   const assistance = useMathAssistance({
     mode,
     field,
-    input,
+    input: linearField,
     doc: symbolDocument,
     regionId: target.id,
     results,
-    onLinear: changeLinear,
+    onLinear: updateLinear,
   });
   useEffect(() => {
     if (mode !== "visual") return;
@@ -161,12 +184,14 @@ export function VisualEditor({
   }, [mode]);
   function value() {
     if (mode === "linear") return linear;
+    if (mode === "matrix") return matrixDraftSource(cellDraft!);
     const latex = field.current?.getValue() ?? "";
     return !rawLatex.current && latex === initialLatex.current
       ? draft.current
       : fromLatex(latex, true);
   }
   function read() {
+    if (mode === "matrix") validateMatrixDraft(cellDraft!, firstIndex);
     const s = value();
     if (s.length > 1200) throw new Error("A equação excede 1200 caracteres.");
     if (s.trim()) tree(statement(s).body);
@@ -174,7 +199,7 @@ export function VisualEditor({
   }
   function keepDraft() {
     const raw = mode === "visual";
-    let content = linear;
+    let content = mode === "matrix" ? matrixDraftSource(cellDraft!) : linear;
     if (raw) {
       const latex = field.current?.getValue() ?? "";
       content =
@@ -196,12 +221,13 @@ export function VisualEditor({
     assistance.dismiss();
     try {
       const nextSource = value();
+      if (mode === "matrix" && next === "visual") validateMatrixDraft(cellDraft!, firstIndex);
       if (next === "visual" && nextSource.trim())
         expressionLatex(nextSource, undefined, true);
       rawLatex.current = false;
       draft.current = nextSource;
       setLinear(nextSource);
-      setLiveSource(nextSource);
+      setLiveDraft({ source: nextSource, sourceFormat: undefined });
       setReady(false);
       setMode(next);
       setError("");
@@ -218,7 +244,7 @@ export function VisualEditor({
         ? styledMath(expressionLatex(next, undefined, true), appearance)
         : undefined;
     setLinear(next);
-    setLiveSource(next);
+    setLiveDraft({ source: next, sourceFormat: undefined });
     if (mode === "visual" && field.current) {
       field.current.insert(latex!, {
         insertionMode: "replaceAll",
@@ -231,12 +257,59 @@ export function VisualEditor({
     }
     onDraft({ source: next, sourceFormat: undefined });
   }
+  function updateLinear(source: string) {
+    setError("");
+    setLinear(source);
+    const draft = { source, sourceFormat: undefined };
+    setLiveDraft(draft);
+    onDraft(draft);
+  }
+  function updateMatrix(next: MatrixDraft) {
+    setCellDraft(next);
+    setError("");
+    const patch = { source: matrixDraftSource(next), sourceFormat: undefined };
+    setLiveDraft(patch);
+    onDraft(patch);
+  }
+  function openMatrix() {
+    try {
+      assistance.dismiss();
+      updateMatrix(matrixDraftFrom(value(), true)!);
+      setMode("matrix");
+      setReady(false);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function insertToken(linearToken: string, latex: string, insideCall = false) {
+    if (mode === "visual") {
+      field.current?.insert(latex);
+      field.current?.focus();
+      return;
+    }
+    const input = linearField.current;
+    if (!input) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    if (
+      input.value.length - (end - start) + linearToken.length > input.maxLength
+    )
+      return;
+    input.setRangeText(linearToken, start, end, "end");
+    if (insideCall) {
+      const caret = start + linearToken.length - 1;
+      input.setSelectionRange(caret, caret);
+    }
+    updateLinear(input.value);
+    input.focus();
+  }
   return (
     <EditorFrame
       {...actions}
       name="Editor de equação"
       read={read}
-      toggleNotation={() => toggle(mode === "visual" ? "linear" : "visual")}
+      multiline={mode === "matrix"}
+      toggleNotation={() => toggle(mode === "linear" ? "visual" : "linear")}
       continueEditing={() => onNext?.(mode === "linear")}
       onEditorKeyDown={assistance.keys}
       notice={error}
@@ -245,7 +318,7 @@ export function VisualEditor({
           Guardar rascunho
         </button>
       }
-      ready={mode === "linear" || ready}
+      ready={mode !== "visual" || ready}
       tools={
         <>
           <button
@@ -253,6 +326,7 @@ export function VisualEditor({
             title="Sugestões (Ctrl/⌘+Espaço)"
             onMouseDown={(e) => e.preventDefault()}
             onClick={assistance.open}
+            disabled={mode === "matrix"}
           >
             Sugestões
           </button>
@@ -271,6 +345,10 @@ export function VisualEditor({
         </>
       }
     >
+      {mode === "matrix" ? (
+        <MatrixEditor draft={cellDraft!} base={firstIndex} onChange={updateMatrix} />
+      ) : (
+        <>
       {mode === "visual" ? (
         <>
           <div
@@ -283,54 +361,28 @@ export function VisualEditor({
               const latex = field.current?.getValue() ?? "";
               try {
                 const source = value();
-                setLiveSource(source);
-                onDraft({ source, sourceFormat: undefined });
+                const draft = { source, sourceFormat: undefined };
+                setLiveDraft(draft);
+                onDraft(draft);
               } catch {
-                setLiveSource("");
-                onDraft({ source: latex, sourceFormat: "latex" });
+                const draft = { source: latex, sourceFormat: "latex" as const };
+                setLiveDraft(draft);
+                onDraft(draft);
               }
             }}
           />
-          <details className="math-symbols">
-            <summary>Símbolos</summary>
-            <div className="palette">
-              {[
-                [":=", "\\coloneq"],
-                ["=", "="],
-                ["a/b", "\\frac{#?}{#?}"],
-                ["x²", "^{2}"],
-                ["√", "\\sqrt{#?}"],
-                ["π", "\\pi"],
-                ["α", "\\alpha"],
-                ["θ", "\\theta"],
-                ["xᵢ", "_{#?}"],
-              ].map(([label, latex]) => (
-                <button
-                  key={label}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    field.current?.insert(latex);
-                    field.current?.focus();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </details>
         </>
       ) : (
         <input
+          ref={linearField}
           autoFocus
-          ref={input}
           onPointerDown={assistance.dismiss}
           className="source-input"
           aria-label="Entrada linear"
           value={linear}
           maxLength={1200}
           onChange={(e) => {
-            changeLinear(e.target.value);
+            updateLinear(e.target.value);
             assistance.refresh(e.nativeEvent as InputEvent);
           }}
         />
@@ -358,12 +410,157 @@ export function VisualEditor({
             onHelp={() => assistance.showHelp()}
           />
         ))}
+      <details className="math-symbols">
+        <summary>Condições e trechos</summary>
+        <p>
+          Na entrada linear, use <code>casos{"{x <= 3; 2*x; 6}"}</code>.
+          O primeiro par contém a condição e o valor. O último valor é o senão.
+        </p>
+        {mode === "visual" && (
+          <div className="palette">
+            {[
+              ["Inserir função por trechos", "\\begin{cases}#?&#?\\\\#?&\\text{senão}\\end{cases}"],
+              ["Inserir dois trechos e senão", "\\begin{cases}#?&#?\\\\#?&#?\\\\#?&\\text{senão}\\end{cases}"],
+              ["≤", "\\le"],
+              ["≥", "\\ge"],
+              ["≠", "\\ne"],
+              ["E (∧)", "\\land"],
+              ["OU (∨)", "\\lor"],
+              ["NÃO (¬)", "\\neg"],
+            ].map(([label, latex]) => (
+              <button key={label} type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  const input = field.current;
+                  input?.insert(latex, { selectionMode: "placeholder" });
+                  input?.focus();
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </details>
+      <details className="math-symbols">
+        <summary>Vetores e índices</summary>
+        <p>
+          Use <code>[2 mm; 4 mm]</code> para criar um vetor e <code>v*w</code> para
+          calcular o produto escalar. O primeiro elemento nesta memória é <code>v[{firstIndex}]</code>.
+          {" "}<code>v_1</code> é um nome com subscrito literal.
+        </p>
+        {mode === "visual" && (
+          <div className="palette">
+            {[
+              ["Inserir vetor", "\\left[#?\\,;\\,#?\\right]"],
+              ["Inserir índice", "\\left[#?\\right]"],
+            ].map(([label, latex]) => (
+              <button
+                key={label}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  field.current?.insert(latex, { selectionMode: "placeholder" });
+                  field.current?.focus();
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </details>
+      <details className="math-symbols">
+        <summary>Raiz em intervalo</summary>
+        <p>
+          Use <code>raiz(f; 1; 2; 1e-10; 100)</code> com uma função contínua da folha.
+          Informe o nome, os dois extremos, a tolerância em x e o limite de iterações.
+        </p>
+        {mode === "visual" && (
+          <div className="palette">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                field.current?.insert("\\operatorname{raiz}\\left(#?\\,;\\,#?\\,;\\,#?\\,;\\,#?\\,;\\,#?\\right)", {
+                  selectionMode: "placeholder",
+                });
+                field.current?.focus();
+              }}
+            >
+              Inserir busca de raiz
+            </button>
+          </div>
+        )}
+      </details>
+      <details
+        className="math-symbols global-suggestions"
+        onToggle={(e) => setGlobalsOpen(e.currentTarget.open)}
+      >
+        <summary>Escopo global</summary>
+        <div className="palette">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => insertToken(" ::= ", "\\equiv")}
+          >
+            Definir global {mode === "visual" ? "(≡)" : "(::=)"}
+          </button>
+        </div>
+        {symbolDocument && (
+          <>
+            <div id={globalsLabel}>Globais disponíveis</div>
+            {globals.length ? (
+              <div
+                className="palette"
+                role="group"
+                aria-labelledby={globalsLabel}
+              >
+                {globals.map(({ name, id, params }) => {
+                  const args = params
+                    ? "(" + params.map(prettyName).join("; ") + ")"
+                    : "";
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        insertToken(
+                          name + (params ? "()" : ""),
+                          mathName(name) +
+                            (params ? "\\left(" + params.map(() => "#?").join("\\,;\\,") + "\\right)" : ""),
+                          Boolean(params),
+                        )
+                      }
+                    >
+                      {prettyName(name)}
+                      {args}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : <div>Nenhuma global disponível nesta posição.</div>}
+          </>
+        )}
+      </details>
       <SymbolTools
-        source={liveSource}
+        source={liveDraft.sourceFormat ? "" : liveDraft.source}
         doc={symbolDocument}
         regionId={target.id}
         onChange={changeRole}
       />
+      <details className="math-symbols">
+        <summary>Matrizes</summary>
+        <p>Use [[1; 2]; [3; 4]] ou abra a grade para inserir e editar as células desta região.</p>
+        <div className="palette">
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={openMatrix}>
+            Abrir editor de células
+          </button>
+        </div>
+      </details>
+        </>
+      )}
     </EditorFrame>
   );
 }

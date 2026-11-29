@@ -3,24 +3,51 @@ import math, {
   type Scalar,
   type Unit,
 } from "mathjs/lib/browser/math.js";
-import type { Equation, Plot, Worksheet } from "./model";
-import { ordered } from "./model";
+import {
+  combineTemperatures,
+  measureTemperature,
+  temperatureAt,
+  thermalFactor,
+  thermalNotation,
+  thermalSymbol,
+  thermalUnit,
+  thermalValue,
+  type Temperature,
+} from "./temperature";
+import type { Block, Equation, IndexBase, Plot, Worksheet } from "./model";
+import { DEFAULT_INDEX_BASE, ordered } from "./model";
 import { fromLatex } from "./latex";
+import { bisect, type RootReport } from "./root";
+import { circularDefinitions, type Declaration } from "./globalDeclarations";
+import { matrix, matrixLine, matrixProduct, transpose, type Matrix } from "./matrix";
 
 import {
   builtins,
   canonicalNames,
+  comparisons,
   reservedName,
   constants,
+  formulaChildren,
   greekNames,
   identifier,
   isUnitName,
   normal,
   operatorRank,
+  ROOT_FUNCTION,
+  MATRIX_FUNCTIONS,
+  matrixNodes,
+  unitSpelling,
   statement,
   tree,
 } from "./syntax";
 export { isUnitName, normal, prettyName, statement, tree } from "./syntax";
+
+type Quantity = Scalar | Temperature;
+export type MatrixValue = Matrix<Quantity>;
+type Value = Quantity | VectorValue | MatrixValue;
+const isTemperature = (value: Value): value is Temperature =>
+  typeof value === "object" && value !== null && "kelvin" in value;
+const kelvinUnit = math.unit(1, "K");
 
 export function mathName(name: string): string {
   const [first, ...rest] = name.split("_");
@@ -35,9 +62,13 @@ export function mathName(name: string): string {
 function unitKey(name: string) {
   return name === "tf" ? "kgf" : name.replace(/^([cm]*m)([23])$/, "$1^$2");
 }
-function unitQuantity(name: string): Unit {
-  if (!isUnitName(name)) throw new Error(`Unidade desconhecida: ${name}.`);
+function ordinaryUnit(name: string): Unit {
+  if (!isUnitName(name)) throw new InvalidBinding(`Unidade desconhecida: ${name}.`);
   return math.unit(name === "tf" ? 1000 : 1, unitKey(name));
+}
+function unitQuantity(name: string): Quantity {
+  const temp = thermalUnit(name);
+  return temp ? temperatureAt(1, temp) : ordinaryUnit(name);
 }
 function outputUnit(raw: string) {
   const u = normal(raw).replace(/\b(mm|cm|m)([23])\b/g, "$1^$2");
@@ -57,13 +88,16 @@ export interface SymbolUse {
   role: SymbolRole;
   definitionId?: string;
   explicit?: boolean;
+  scope?: "global";
 }
 export interface Binding {
   id: string;
+  scope?: "global";
   pending?: boolean;
-  value?: Scalar;
-  fn?: { params: string[]; node: MathNode; scope: Scope };
+  value?: Value;
+  fn?: { id: string; params: string[]; node: MathNode; scope: Scope };
   error?: string;
+  diagnostic?: DiagnosticStep;
 }
 export type Scope = Map<string, Binding>;
 interface DefinitionReferences {
@@ -72,21 +106,122 @@ interface DefinitionReferences {
   // Includes all origins when a call reads two definitions of the same symbol.
   definitionIds: Set<string>;
 }
+// Each link is an actual use or call. Failed bindings share their existing tail.
+export interface DiagnosticStep {
+  regionId: string;
+  message: string;
+  formula?: string;
+  detail?: string;
+  cause?: DiagnosticStep;
+}
+interface EvaluationSite {
+  regionId: string;
+  root: MathNode;
+  globalOrigin?: { id: string; name: string };
+  branches?: BranchChoice[];
+  roots?: RootReport[];
+}
+export interface BranchChoice {
+  regionId: string;
+  branch: number | null;
+}
+export const branchLabel = ({ branch }: BranchChoice) =>
+  branch === null ? "Senão" : "Trecho " + branch;
+class TracedError extends Error {
+  constructor(
+    readonly step: DiagnosticStep,
+    readonly unresolved?: UnresolvedName,
+  ) {
+    super(step.message);
+  }
+}
+class InvalidBinding extends Error {
+  constructor(
+    message: string,
+    readonly causeStep?: DiagnosticStep,
+  ) {
+    super(message);
+  }
+}
+function atNode<T>(site: EvaluationSite, node: MathNode, evaluate: () => T): T {
+  try {
+    return evaluate();
+  } catch (error) {
+    if (error instanceof TracedError && error.step.regionId === site.regionId)
+      throw error;
+    let cause: DiagnosticStep | undefined;
+    if (error instanceof TracedError) cause = error.step;
+    else if (error instanceof InvalidBinding) cause = error.causeStep;
+    else if (
+      error instanceof UnresolvedName &&
+      error.global &&
+      error.definitionId &&
+      error.definitionId !== site.regionId
+    ) {
+      cause = {
+        regionId: error.definitionId,
+        message: error.definitionId === site.globalOrigin?.id
+          ? "Definição global de " + error.symbol + " ainda em avaliação."
+          : "Definição global de " + error.symbol + " em posição posterior.",
+      };
+    }
+    const origin = site.globalOrigin;
+    // A runtime branch can close a cycle without invalidating other calls to its function.
+    let circular = origin && error instanceof UnresolvedName &&
+      error.global && error.definitionId === origin.id;
+    for (let step = cause; origin && step && !circular; step = step.cause)
+      circular = step.regionId === origin.id;
+    const call = typeof node.fn === "object" ? node.fn.name : undefined;
+    const argument = call && builtins.has(call) && node.args?.length === 1;
+    const focus = argument ? node.args![0] : node;
+    throw new TracedError(
+      {
+        regionId: site.regionId,
+        message: circular && origin
+          ? "Dependência circular durante a avaliação da global " + origin.name + "."
+          : message(error),
+        cause,
+        formula: tex(site.root, undefined, false, 0, "dot", false, false, {
+          node: focus,
+          operator: !argument && !!node.op,
+        }),
+        detail: argument
+          ? "Argumento de " + call
+          : call
+            ? "Chamada de " + call
+            : node.op
+              ? "Operador " + node.op
+              : node.name?.replace(/^[uv]__/, ""),
+      },
+      error instanceof UnresolvedName ? error : undefined,
+    );
+  }
+}
 export interface Result extends DefinitionReferences {
   name?: string;
+  scope?: "global";
   evaluate?: boolean;
   latex: string;
-  value?: Scalar;
+  printTerms?: string[];
+  printSubstitution?: string[];
+  value?: Value;
   number?: number;
   unit?: string;
+  temperatureKind?: Temperature["kind"];
+  branches?: BranchChoice[];
+  roots?: RootReport[];
   display?: string;
+  collectionLatex?: string;
+  matrixSize?: { height: number; width: number };
   substitution?: string;
   error?: string;
   unresolved?: { symbol: string; regionId: string; definitionId?: string };
+  diagnostic?: DiagnosticStep;
   plot?: Curve;
 }
 export interface Curve {
   points: (readonly [number, number] | null)[];
+  branches?: (readonly BranchChoice[] | null)[];
   xUnit: string;
   yUnit: string;
 }
@@ -107,22 +242,145 @@ export const unitText = (u: string) =>
     .replaceAll("^3", "³")
     .replaceAll("^4", "⁴")
     .replace(/\s*\/\s*/g, "/");
-const isUnit = (a: Scalar): a is Unit =>
-  typeof a === "object" && a !== null && a.isUnit === true;
-function finite(a: Scalar): Scalar {
+export const quantityText = (n: number, u: string, precision = 12) =>
+  numberText(n, precision) + (u ? " " + unitText(u) : "");
+const isUnit = (a: Value): a is Unit =>
+  typeof a === "object" && a !== null && "isUnit" in a && a.isUnit === true;
+export interface VectorValue {
+  kind: "vector";
+  elements: readonly Quantity[];
+}
+const isVector = (a: Value): a is VectorValue =>
+  typeof a === "object" && a !== null && "kind" in a && a.kind === "vector";
+const isMatrix = (a: Value): a is MatrixValue =>
+  typeof a === "object" && a !== null && "kind" in a && a.kind === "matrix";
+function scalar(
+  value: Value,
+  message = "Esta operação requer valores escalares. Selecione um elemento da coleção.",
+): Quantity {
+  if (isVector(value) || isMatrix(value)) throw new Error(message);
+  return value;
+}
+function vector(elements: Quantity[]): VectorValue {
+  const first = elements[0];
+  elements.forEach((element, i) => {
+    if (!compatibleQuantity(first, element))
+      throw new Error(
+        `O elemento ${i + 1} do vetor deve usar uma unidade compatível com o primeiro.`,
+      );
+  });
+  return { kind: "vector", elements };
+}
+function productSum(a: readonly Quantity[], b: readonly Quantity[]) {
+  let sum = finite(operate("*", [a[0], b[0]]));
+  for (let i = 1; i < a.length; i++)
+    sum = finite(operate("+", [sum, finite(operate("*", [a[i], b[i]]))]));
+  return sum;
+}
+function includesAbsoluteTemperature(values: Quantity[]) {
+  return values.some((value) => isTemperature(value) && value.kind === "absolute");
+}
+function dot(a: VectorValue, b: VectorValue): Quantity {
+  if (a.elements.length !== b.elements.length)
+    throw new Error(
+      `O produto escalar exige comprimentos iguais. Recebidos ${a.elements.length} e ${b.elements.length}.`,
+    );
+  if (includesAbsoluteTemperature([a.elements[0], b.elements[0]]))
+    throw new Error("Use variações de temperatura no produto escalar.");
+  return productSum(a.elements, b.elements);
+}
+function indexOffset(index: Value, indexBase: IndexBase, size: number, axis?: "linha" | "coluna") {
+  const label = axis ? " da " + axis : " do vetor";
+  if (typeof index !== "number" || !Number.isSafeInteger(index))
+    throw new Error("O índice" + label + " deve ser um número inteiro adimensional.");
+  const offset = index - indexBase;
+  if (offset < 0 || offset >= size)
+    throw new Error(
+      "Índice" + (axis ? label : "") + " " + index + " fora do intervalo de " +
+      indexBase + " a " + (indexBase + size - 1) + ".",
+    );
+  return offset;
+}
+function element(collection: Value, indices: Value[], indexBase: IndexBase): Quantity {
+  if (isVector(collection)) {
+    if (indices.length !== 1) throw new Error("Use um único índice para acessar um vetor.");
+    return collection.elements[indexOffset(indices[0], indexBase, collection.elements.length)];
+  }
+  if (isMatrix(collection)) {
+    if (indices.length !== 2) throw new Error("Informe os índices da linha e da coluna da matriz.");
+    const [row, column] = indices;
+    return collection.rows[indexOffset(row, indexBase, collection.rows.length, "linha")]
+      [indexOffset(column, indexBase, collection.rows[0].length, "coluna")];
+  }
+  throw new Error("O índice entre colchetes deve acessar um vetor ou uma matriz.");
+}
+function matrixQuantities(rows: Quantity[][], indexBase: IndexBase): MatrixValue {
+  const first = rows[0][0];
+  rows.forEach((row, i) => row.forEach((value, j) => {
+    if (!compatibleQuantity(first, value))
+      throw new Error("A célula [" + (i + indexBase) + "; " + (j + indexBase) +
+        "] deve usar uma unidade compatível com a primeira célula.");
+  }));
+  return matrix(rows);
+}
+function collectionFunction(name: string, args: Value[], indexBase: IndexBase): MatrixValue {
+  const value = args[0];
+  if (args.length !== (name === "transposta" ? 1 : 2) || !isMatrix(value))
+    throw new Error(name === "transposta"
+      ? "Use transposta(matriz)."
+      : "Use " + name + "(matriz; índice).");
+  if (name === "transposta") return transpose(value);
+  const rows = value.rows;
+  if (name === "linha")
+    return matrix([rows[indexOffset(args[1], indexBase, rows.length, "linha")]]);
+  const column = indexOffset(args[1], indexBase, rows[0].length, "coluna");
+  return matrix(rows.map((row) => [row[column]]));
+}
+function assignmentValues(value: Value, targets: string[]): readonly Quantity[] {
+  const values = isVector(value) ? value.elements
+    : isMatrix(value) && value.rows.length === 1 ? value.rows[0]
+    : isMatrix(value) && value.rows[0].length === 1 ? value.rows.map((row) => row[0])
+    : undefined;
+  if (!values || values.length !== targets.length)
+    throw new Error("Atribuição conjunta exige um vetor, uma linha ou uma coluna com " +
+      targets.length + " valores. As definições anteriores foram mantidas.");
+  return values;
+}
+function finiteScalar(a: Scalar): Scalar {
   const n = typeof a === "number" ? a : isUnit(a) ? a.value : NaN;
   if (!Number.isFinite(n))
     throw new Error("O cálculo não tem resultado real finito.");
   return isUnit(a) && a.dimensions.every((d) => Math.abs(d) < 1e-12) ? n : a;
 }
-function numeric(a: Scalar): number {
+function finite(a: Quantity): Quantity {
+  if (isTemperature(a)) return a;
+  const v = finiteScalar(a);
+  return isUnit(v) && v.equalBase(kelvinUnit)
+    ? thermalValue(v.value, { kind: "difference", scale: "K" })
+    : v;
+}
+function numeric(a: Quantity): number {
   const v = finite(a);
   if (typeof v !== "number")
     throw new Error("A função requer um valor adimensional.");
   return v;
 }
-export function measure(value: Scalar, target = "") {
+function predicate(value: Value) {
+  if (typeof value !== "number")
+    throw new Error("A condição requer um valor adimensional.");
+  return value !== 0;
+}
+export function measure(value: Quantity, target = "") {
   const v = finite(value);
+  const temp = thermalUnit(thermalNotation(target.trim()));
+  if (isTemperature(v)) {
+    if (target.trim() && !temp)
+      throw new Error(
+        "A unidade de saída precisa ser uma escala de temperatura.",
+      );
+    return measureTemperature(v, temp);
+  }
+  if (temp) throw new Error("A grandeza não tem dimensão de temperatura.");
   if (!target.trim()) {
     if (typeof v === "number") return { n: v, u: "" };
     const u = v.formatUnits();
@@ -150,22 +408,32 @@ function unitScale(source: string): Scalar {
   function scale(t: MathNode): Scalar {
     if (t.type === "ParenthesisNode") return scale(t.content!);
     if (t.type === "ConstantNode") return Number(t.value);
-    if (t.type === "SymbolNode")
-      return unitQuantity(t.name!.replace(/^u__/, ""));
+    if (t.type === "SymbolNode") {
+      const name = t.name!.replace(/^u__/, "");
+      const tUnit = thermalUnit(name);
+      if (tUnit) {
+        if (tUnit.kind === "absolute" && tUnit.scale !== "K")
+          throw new Error(
+            "Use uma variação de temperatura em uma unidade composta.",
+          );
+        return math.unit(thermalFactor(tUnit), "K");
+      }
+      return ordinaryUnit(name);
+    }
     if (t.type === "OperatorNode" && ["*", "/", "^", "-"].includes(t.op!)) {
       const args = t.args!.map(scale);
       if (t.op === "-" && args.length !== 1)
         throw new Error("Unidade inválida.");
-      return operate(t.op!, args);
+      return scalarOperation(t.op!, args);
     }
     throw new Error("Unidade inválida.");
   }
-  const out = finite(scale(n));
+  const out = finiteScalar(scale(n));
   if ((typeof out === "number" ? out : out.value) <= 0)
     throw new Error("Unidade inválida.");
   return out;
 }
-function operate(op: string, args: Scalar[]): Scalar {
+function scalarOperation(op: string, args: Scalar[]): Scalar {
   const [a, b] = args;
   switch (op) {
     case "+":
@@ -178,23 +446,88 @@ function operate(op: string, args: Scalar[]): Scalar {
       return math.divide(a, b);
     case "^":
       return math.pow(a, numeric(b));
-    case "==":
-      return math.equal(a, b) ? 1 : 0;
     default:
       throw new Error("Operador fora do conjunto numérico desta versão.");
   }
 }
-function builtin(name: string, args: Scalar[]): Scalar {
+const compareScalars = {
+  "==": math.equal,
+  "!=": (left: Scalar, right: Scalar) => !math.equal(left, right),
+  "<": math.smaller,
+  "<=": math.smallerEq,
+  ">": math.larger,
+  ">=": math.largerEq,
+};
+function compare(op: string, a: Quantity, b: Quantity): number {
+  if (isTemperature(a) || isTemperature(b)) {
+    if (!isTemperature(a) || !isTemperature(b))
+      throw new Error("Grandezas incompatíveis na comparação. Confira as dimensões.");
+    if (a.kind !== b.kind)
+      throw new Error("Compare duas temperaturas absolutas ou duas variações.");
+    return compare(op, a.kelvin, b.kelvin);
+  }
+  return compareScalars[op as keyof typeof compareScalars](a, b) ? 1 : 0;
+}
+function asScalar(value: Quantity): Scalar {
+  if (!isTemperature(value)) return value;
+  if (value.kind === "absolute" && value.scale !== "K")
+    throw new Error(
+      "Em produtos e quocientes com outras grandezas, use temperatura absoluta em kelvin ou uma variação com Δ.",
+    );
+  return math.unit(value.kelvin, "K");
+}
+function operate(op: string, args: Quantity[]): Quantity {
+  const [a, b] = args;
+  if (comparisons.has(op)) return compare(op, a, b);
+  if (!isTemperature(a) && !isTemperature(b))
+    return scalarOperation(op, args as Scalar[]);
+  if (args.length === 1 && isTemperature(a)) {
+    if (op === "+") return a;
+    if (a.kind === "absolute")
+      throw new Error(
+        "Não se pode inverter o sinal de uma temperatura absoluta.",
+      );
+    return thermalValue(-a.kelvin, a);
+  }
+  if (op === "+" || op === "-") {
+    if (!isTemperature(a) || !isTemperature(b))
+      throw new Error(
+        "Temperatura e grandeza de outra dimensão são incompatíveis nesta operação.",
+      );
+    return combineTemperatures(op, a, b);
+  }
+  if (isTemperature(a) && typeof b === "number" && (op === "*" || op === "/"))
+    return thermalValue(op === "*" ? a.kelvin * b : a.kelvin / b, a);
+  if (typeof a === "number" && isTemperature(b) && op === "*")
+    return thermalValue(a * b.kelvin, b);
+  return scalarOperation(op, args.map(asScalar));
+}
+function builtin(name: string, args: Quantity[]): Quantity {
   if (["min", "max"].includes(name)) {
     if (!args.length) throw new Error("Informe os argumentos da função.");
     return args.reduce((a, b) => {
-      const delta = finite(math.subtract(a, b));
+      if (isTemperature(a) || isTemperature(b)) {
+        if (!isTemperature(a) || !isTemperature(b) || a.kind !== b.kind)
+          throw new Error(
+            "Compare duas temperaturas absolutas ou duas variações.",
+          );
+        return (name === "min" ? a.kelvin <= b.kelvin : a.kelvin >= b.kelvin)
+          ? a
+          : b;
+      }
+      const delta = finiteScalar(math.subtract(a, b));
       const n = typeof delta === "number" ? delta : delta.value;
       return (name === "min" ? n <= 0 : n >= 0) ? a : b;
     });
   }
   if (args.length !== 1) throw new Error("Esta função recebe um argumento.");
   const a = args[0];
+  if (isTemperature(a)) {
+    if (name === "abs") return thermalValue(Math.abs(a.kelvin), a);
+    throw new Error(
+      "Esta função não aceita temperaturas ou variações de temperatura.",
+    );
+  }
   if (name === "abs") return math.abs(a);
   if (name === "sqrt") return math.sqrt(a);
   if (["sin", "cos", "tan"].includes(name)) {
@@ -215,8 +548,13 @@ class UnresolvedName extends Error {
   constructor(
     readonly symbol: string,
     readonly definitionId?: string,
+    readonly global = false,
   ) {
-    super(`${symbol} ainda não foi definido nesta posição da folha.`);
+    super(
+      global
+        ? `Referência antecipada à definição global de ${symbol}.`
+        : `${symbol} ainda não foi definido nesta posição da folha.`,
+    );
   }
 }
 function recordDefinition(
@@ -240,11 +578,7 @@ function recordSymbol(refs: DefinitionReferences, use: SymbolUse) {
   )
     refs.symbols.push(use);
 }
-function symbol(
-  name: string,
-  scope: Scope,
-  refs: DefinitionReferences,
-): Scalar {
+function symbol(name: string, scope: Scope, refs: DefinitionReferences): Value {
   if (name.startsWith("u__")) {
     recordSymbol(refs, { name: name.slice(3), role: "unit", explicit: true });
     return unitQuantity(name.slice(3));
@@ -259,19 +593,25 @@ function symbol(
         role: "unresolved",
         definitionId: binding.id,
         explicit,
+        ...(binding.scope ? { scope: binding.scope } : {}),
       });
-      throw new UnresolvedName(name, binding.id);
+      throw new UnresolvedName(name, binding.id, binding.scope === "global");
     }
     recordSymbol(refs, {
       name,
       role: binding.id ? "variable" : "parameter",
       ...(binding.id ? { definitionId: binding.id } : {}),
       explicit,
+      ...(binding.scope ? { scope: binding.scope } : {}),
     });
     recordDefinition(refs, name, binding.id);
-    if (binding.error) throw new Error(`A definição de ${name} contém erro.`);
+    if (binding.error)
+      throw new InvalidBinding(
+        `A definição de ${name} contém erro.`,
+        binding.diagnostic,
+      );
     if (binding.value === undefined)
-      throw new Error(`Informe os argumentos de ${name}.`);
+      throw new InvalidBinding(`Informe os argumentos de ${name}.`);
     return binding.value;
   }
   if (!explicit && constants.has(name)) {
@@ -295,89 +635,317 @@ function resolveFunction(
     name,
     role: !binding || binding.pending ? "unresolved" : "function",
     ...(binding?.id ? { definitionId: binding.id } : {}),
+    ...(binding?.scope ? { scope: binding.scope } : {}),
   });
-  if (!binding || binding.pending) throw new UnresolvedName(name, binding?.id);
+  if (!binding || binding.pending)
+    throw new UnresolvedName(name, binding?.id, binding?.scope === "global");
   recordDefinition(refs, name, binding.id);
   if (!binding.fn || binding.error)
-    throw new Error(`Função ${name} indisponível nesta posição.`);
+    throw new InvalidBinding(
+      `Função ${name} indisponível nesta posição.`,
+      binding.diagnostic,
+    );
   return binding.fn;
+}
+function rootTarget(args: readonly MathNode[]) {
+  if (args.length !== 5)
+    throw new InvalidBinding("Use raiz(função; inferior; superior; tolerância em x; limite de iterações).");
+  const target = args[0];
+  if (target.type !== "SymbolNode" || !identifier.test(target.name!) || reservedName(target.name!))
+    throw new InvalidBinding("O primeiro argumento de raiz deve ser o nome de uma função definida na folha.");
+  return target.name!;
+}
+function resolveRootFunction(name: string, scope: Scope, refs: DefinitionReferences) {
+  const fn = resolveFunction(name, scope, refs);
+  if (fn.params.length !== 1)
+    throw new InvalidBinding("A função " + name + " deve ter um único parâmetro para a bisseção.");
+  return fn;
+}
+function compatibleQuantity(a: Quantity, b: Quantity): boolean {
+  if (typeof a === "number") return typeof b === "number";
+  return isTemperature(a)
+    ? isTemperature(b) && a.kind === b.kind
+    : isUnit(b) && a.equalBase(b);
+}
+function solveWorksheetRoot(
+  name: string,
+  evaluate: (x: Quantity) => Value,
+  args: readonly Value[],
+  reports?: RootReport[],
+): Quantity {
+  const lower = scalar(args[0], "O extremo inferior deve ser escalar.");
+  const upper = scalar(args[1], "O extremo superior deve ser escalar.");
+  const tolerance = scalar(args[2], "A tolerância em x deve ser escalar.");
+  const maxIterations = args[3];
+  if (typeof maxIterations !== "number")
+    throw new Error("O limite de iterações deve ser um número inteiro adimensional.");
+  if (!compatibleQuantity(lower, upper))
+    throw new Error("Os extremos do intervalo devem ter unidades compatíveis.");
+
+  const lo = measure(lower);
+  const hi = measure(upper, lo.u);
+  const domainThermal = isTemperature(lower) ? lower : undefined;
+  if (domainThermal) {
+    if (!isTemperature(tolerance) || tolerance.kind !== "difference")
+      throw new Error("Informe a tolerância em x como uma variação de temperatura (Δ).");
+  } else if (!compatibleQuantity(lower, tolerance)) {
+    throw new Error("A tolerância em x deve usar uma unidade compatível com a do intervalo.");
+  }
+  const tol = measure(tolerance, domainThermal
+    ? thermalSymbol({ kind: "difference", scale: domainThermal.scale })
+    : lo.u);
+  const scale = lo.u && !domainThermal ? unitScale(lo.u) : null;
+  function at(x: number): Quantity {
+    // Use the original quantities at the bounds to avoid rounding an exact endpoint.
+    if (x === lo.n) return lower;
+    if (x === hi.n) return upper;
+    return domainThermal ? temperatureAt(x, domainThermal)
+      : scale !== null ? finite(math.multiply(x, scale)) : x;
+  }
+  let reference: Quantity | undefined;
+  let residueUnit = "";
+  const search = bisect((x) => {
+    try {
+      const residue = scalar(evaluate(at(x)), "A função deve retornar um resíduo escalar.");
+      if (isTemperature(residue) && residue.kind === "absolute")
+        throw new Error("Use uma variação de temperatura (Δ), não uma temperatura absoluta, como resíduo.");
+      if (reference === undefined) {
+        reference = residue;
+        const first = measure(residue);
+        residueUnit = first.u;
+        return first.n;
+      }
+      if (!compatibleQuantity(reference, residue))
+        throw new Error("A função deve retornar resíduos de unidades compatíveis em todo o intervalo.");
+      return measure(residue, residueUnit).n;
+    } catch (error) {
+      throw new InvalidBinding(
+        "Falha ao avaliar " + name + "(" + quantityText(x, lo.u) + "). " + message(error),
+        error instanceof TracedError ? error.step : undefined,
+      );
+    }
+  }, lo.n, hi.n, tol.n, maxIterations);
+  reports?.push({
+    functionName: name, domainUnit: lo.u, residueUnit, tolerance: tol.n,
+    toleranceUnit: tol.u, search, maxIterations,
+  });
+  if (search.status === "same-sign") {
+    const [a, b] = search.endpoints.map(({ x, y }) =>
+      name + "(" + quantityText(x, lo.u) + ") = " + quantityText(y, residueUnit));
+    throw new Error(
+      "Sem mudança de sinal. " + a + " e " + b +
+      " têm o mesmo sinal. A bisseção exige sinais opostos ou um zero em um extremo e pode não detectar uma raiz tangente.",
+    );
+  }
+  if (search.status === "iteration-limit")
+    throw new Error("A bisseção não convergiu. Limite de iterações atingido (" + maxIterations +
+      "). A estimativa não foi usada como resultado.");
+  if (search.status === "precision-limit")
+    throw new Error("A precisão numérica impediu atingir a tolerância em x. A estimativa não foi usada como resultado.");
+  return at(search.estimate.x);
 }
 function visit(
   node: MathNode,
   scope: Scope,
   refs: DefinitionReferences,
   budget: { left: number },
+  indexBase: IndexBase,
+  site: EvaluationSite,
   depth = 0,
-): Scalar {
-  if (--budget.left < 0 || depth > 64)
-    throw new Error("Expressão excede o limite de complexidade.");
-  const next = (n: MathNode) => visit(n, scope, refs, budget, depth + 1);
-  if (node.type === "ParenthesisNode") return next(node.content!);
-  if (node.type === "ConstantNode") {
-    if (typeof node.value !== "number")
-      throw new Error("Somente constantes numéricas são aceitas.");
-    return finite(node.value);
-  }
-  if (node.type === "SymbolNode") return symbol(node.name!, scope, refs);
-  if (node.type === "OperatorNode")
-    return finite(operate(node.op!, node.args!.map(next)));
-  if (node.type === "FunctionNode" && typeof node.fn === "object") {
-    const name = node.fn.name,
-      args = node.args!.map(next);
-    if (builtins.has(name)) {
-      recordSymbol(refs, { name, role: "builtin" });
-      return finite(builtin(name, args));
+): Value {
+  return atNode(site, node, () => {
+    if (--budget.left < 0 || depth > 64)
+      throw new Error("Expressão excede o limite de complexidade.");
+    const next = (n: MathNode) =>
+      visit(n, scope, refs, budget, indexBase, site, depth + 1);
+    if (node.type === "ParenthesisNode") return next(node.content!);
+    if (node.type === "ConstantNode") {
+      if (typeof node.value !== "number")
+        throw new Error("Somente constantes numéricas são aceitas.");
+      return finite(node.value);
     }
-    const fn = resolveFunction(name, scope, refs);
-    if (args.length !== fn.params.length)
-      throw new Error(`${name} requer ${fn.params.length} argumento(s).`);
-    const local = new Map(fn.scope);
-    fn.params.forEach((p, i) => local.set(p, { id: "", value: args[i] }));
-    return visit(fn.node, local, refs, budget, depth + 1);
-  }
-  throw new Error(
-    "Use números, grandezas, operações aritméticas e funções escalares.",
-  );
+    if (node.type === "SymbolNode") return symbol(node.name!, scope, refs);
+    if (node.piecewise) {
+      const args = node.args!;
+      let index = 0;
+      for (; index < args.length - 1; index += 2) {
+        if (atNode(site, args[index], () => predicate(next(args[index])))) break;
+      }
+      const fallback = index === args.length - 1;
+      site.branches?.push({
+        regionId: site.regionId,
+        branch: fallback ? null : index / 2 + 1,
+      });
+      return next(args[fallback ? index : index + 1]);
+    }
+    if (node.type === "ArrayNode") {
+      const rows = matrixNodes(node);
+      if (rows)
+        return matrixQuantities(rows.map((row, i) => row.map((cell, j) =>
+          scalar(next(cell), "A célula [" + (i + indexBase) + "; " + (j + indexBase) +
+            "] deve ser uma grandeza escalar."),
+        )), indexBase);
+      return vector(node.items!.map((item) =>
+        scalar(next(item), "Cada elemento do vetor deve ser uma grandeza escalar."),
+      ));
+    }
+    if (node.type === "AccessorNode")
+      return element(next(node.object!), node.index!.dimensions.map(next), indexBase);
+    if (node.type === "OperatorNode") {
+      const [left, right] = node.args!;
+      if (node.op === "not") return predicate(next(left)) ? 0 : 1;
+      if (node.op === "and") return predicate(next(left)) && predicate(next(right)) ? 1 : 0;
+      if (node.op === "or") return predicate(next(left)) || predicate(next(right)) ? 1 : 0;
+      const values = node.args!.map(next);
+      if (node.op === "*" && isVector(values[0]) && isVector(values[1]))
+        return dot(values[0], values[1]);
+      const [a, b] = values;
+      if (node.op === "*" && isMatrix(a) && isMatrix(b)) {
+        if (includesAbsoluteTemperature([a.rows[0][0], b.rows[0][0]]))
+          throw new Error("Use variações de temperatura no produto matricial.");
+        return matrixProduct(a, b, productSum, (operations) => {
+          budget.left -= Math.ceil(operations / 4);
+          if (budget.left < 0) throw new Error("Produto matricial excede o limite de complexidade.");
+        });
+      }
+      const args = values.map((value) => scalar(value));
+      // Attaching a scale to a coordinate (20 °C) differs from multiplying a
+      // temperature variable by a scalar, which acts on its value in kelvin.
+      if (
+        node.op === "*" &&
+        typeof args[0] === "number" &&
+        right?.type === "SymbolNode" &&
+        isTemperature(args[1])
+      ) {
+        const name = right.name!;
+        const unit = name.startsWith("u__")
+          ? thermalUnit(name.slice(3))
+          : !scope.has(name)
+            ? thermalUnit(name)
+            : undefined;
+        if (unit) return temperatureAt(args[0], unit);
+      }
+      return finite(operate(node.op!, args));
+    }
+    if (node.type === "FunctionNode" && typeof node.fn === "object") {
+      const name = node.fn.name;
+      if (name === ROOT_FUNCTION) {
+        recordSymbol(refs, { name, role: "builtin" });
+        const target = rootTarget(node.args!);
+        const fn = resolveRootFunction(target, scope, refs);
+        const args = node.args!.slice(1).map(next);
+        const local = new Map(fn.scope);
+        const sampleSite = {
+          regionId: fn.id, root: fn.node, globalOrigin: site.globalOrigin,
+        };
+        return solveWorksheetRoot(target, (x) => {
+          local.set(fn.params[0], { id: "", value: x });
+          // Samples share the budget and dependencies, not the display of individual branches.
+          return visit(fn.node, local, refs, budget, indexBase, sampleSite, depth + 1);
+        }, args, site.roots);
+      }
+      const args = node.args!.map(next);
+      if (builtins.has(name)) {
+        recordSymbol(refs, { name, role: "builtin" });
+        if ((MATRIX_FUNCTIONS as readonly string[]).includes(name))
+          return collectionFunction(name, args, indexBase);
+        return finite(builtin(name, args.map((value) => scalar(value))));
+      }
+      const fn = resolveFunction(name, scope, refs);
+      if (args.length !== fn.params.length)
+        throw new Error(`${name} requer ${fn.params.length} argumento(s).`);
+      const local = new Map(fn.scope);
+      fn.params.forEach((p, i) => local.set(p, { id: "", value: args[i] }));
+      return visit(
+        fn.node,
+        local,
+        refs,
+        budget,
+        indexBase,
+        { ...site, regionId: fn.id, root: fn.node },
+        depth + 1,
+      );
+    }
+    throw new Error(
+      "Use números, grandezas, operações aritméticas e funções escalares.",
+    );
+  });
 }
 function references(
   n: MathNode,
   scope: Scope,
   params: string[],
   refs: DefinitionReferences,
+  site: EvaluationSite,
   depth = 0,
+  deferred = false,
 ) {
-  if (depth > 64) throw new Error("Expressão muito profunda.");
-  if (n.type === "SymbolNode" && !params.includes(n.name!.replace(/^v__/, "")))
-    symbol(n.name!, scope, refs);
-  else if (
-    n.type === "SymbolNode" &&
-    params.includes(n.name!.replace(/^v__/, ""))
-  )
-    recordSymbol(refs, {
-      name: n.name!.replace(/^v__/, ""),
-      role: "parameter",
-      explicit: n.name!.startsWith("v__"),
-    });
-  else if (n.type === "FunctionNode" && typeof n.fn === "object") {
-    const name = n.fn.name;
-    if (!builtins.has(name)) resolveFunction(name, scope, refs);
-    else recordSymbol(refs, { name, role: "builtin" });
-  } else if (
-    !["SymbolNode", "ConstantNode", "OperatorNode", "ParenthesisNode"].includes(
-      n.type,
+  atNode(site, n, () => {
+    if (depth > 64) throw new Error("Expressão muito profunda.");
+    function inspect(read: () => unknown) {
+      try {
+        read();
+      } catch (error) {
+        if (!deferred || !(error instanceof UnresolvedName || error instanceof InvalidBinding))
+          throw error;
+      }
+    }
+    if (
+      n.type === "SymbolNode" &&
+      !params.includes(n.name!.replace(/^v__/, ""))
     )
-  )
-    throw new Error("Tipo de expressão não suportado.");
-  if (
-    n.type === "OperatorNode" &&
-    !["+", "-", "*", "/", "^", "=="].includes(n.op!)
-  )
-    throw new Error("Operador não suportado.");
-  for (const c of n.args ?? []) references(c, scope, params, refs, depth + 1);
-  if (n.content) references(n.content, scope, params, refs, depth + 1);
+      inspect(() => symbol(n.name!, scope, refs));
+    else if (
+      n.type === "SymbolNode" &&
+      params.includes(n.name!.replace(/^v__/, ""))
+    )
+      recordSymbol(refs, {
+        name: n.name!.replace(/^v__/, ""),
+        role: "parameter",
+        explicit: n.name!.startsWith("v__"),
+      });
+    else if (n.type === "FunctionNode" && typeof n.fn === "object") {
+      const name = n.fn.name;
+      if (n.piecewise) {
+        for (const c of n.args!)
+          references(c, scope, params, refs, site, depth + 1, true);
+        return;
+      }
+      if (name === ROOT_FUNCTION) {
+        recordSymbol(refs, { name, role: "builtin" });
+        inspect(() => resolveRootFunction(rootTarget(n.args!), scope, refs));
+        for (const arg of n.args!.slice(1))
+          references(arg, scope, params, refs, site, depth + 1, deferred);
+        return;
+      }
+      if (!builtins.has(name)) inspect(() => resolveFunction(name, scope, refs));
+      else recordSymbol(refs, { name, role: "builtin" });
+    } else if (
+      ![
+        "SymbolNode",
+        "ConstantNode",
+        "OperatorNode",
+        "ParenthesisNode",
+        "ArrayNode",
+        "AccessorNode",
+      ].includes(n.type)
+    )
+      throw new Error("Tipo de expressão não suportado.");
+    if (
+      n.type === "OperatorNode" &&
+      !comparisons.has(n.op!) &&
+      !["+", "-", "*", "/", "^", "and", "or", "not"].includes(n.op!)
+    )
+      throw new Error("Operador não suportado.");
+    formulaChildren(n).forEach((c, i) =>
+      references(c, scope, params, refs, site, depth + 1,
+        deferred || (i === 1 && (n.op === "and" || n.op === "or")),
+      ),
+    );
+  });
 }
 export function texUnit(u: string) {
-  return `\\mathrm{${unitText(u)
+  return `\\mathrm{${unitText(unitSpelling(u))
     .replace(/[{}\\]/g, "")
     .replaceAll("·", "\\,")
     .replaceAll("²", "^{2}")
@@ -392,6 +960,12 @@ function texNumber(n: number, p = 12) {
 export function texValue(n: number, u: string, p = 4) {
   return texNumber(n, p) + (u ? "\\," + texUnit(u) : "");
 }
+function texVector(items: readonly string[]) {
+  return "\\left[" + items.join("\\,;\\,") + "\\right]";
+}
+function texMatrix(rows: readonly (readonly string[])[]) {
+  return "\\begin{bmatrix}" + rows.map((row) => row.join("&")).join("\\\\") + "\\end{bmatrix}";
+}
 // Input constants must survive a visual edit with every significant digit.
 function inputNumber(value: number) {
   return String(value).replace(".", "{,}").replace("e", "\\mathrm{E}");
@@ -403,8 +977,21 @@ export function tex(
   parent = 0,
   product: Equation["product"] = "dot",
   semantic = false,
+  printBreaks = false,
+  focus?: { node: MathNode; operator: boolean },
 ): string {
-  function write(n: MathNode, parent = 0): string {
+  function write(n: MathNode, parent = 0, atLine = false): string {
+    const fragment = render(n, parent, atLine);
+    return n === focus?.node &&
+      !(
+        focus.operator &&
+        (comparisons.has(n.op!) || ["+", "-", "*"].includes(n.op!)) &&
+        n.args?.length === 2
+      )
+      ? "\\boxed{" + fragment + "}"
+      : fragment;
+  }
+  function render(n: MathNode, parent: number, atLine: boolean): string {
     if (n.type === "ParenthesisNode") return write(n.content!, parent);
     if (n.type === "ConstantNode") return inputNumber(n.value!);
     if (n.type === "SymbolNode") {
@@ -414,6 +1001,16 @@ export function tex(
       const name = forcedVariable || forcedUnit ? token.slice(3) : token;
       const b = scope?.get(name);
       if (replacing && !forcedUnit && b?.value !== undefined) {
+        if (isVector(b.value))
+          return texVector(b.value.elements.map((element) => {
+            const { n, u } = measure(element);
+            return texValue(n, u, 9);
+          }));
+        if (isMatrix(b.value))
+          return texMatrix(b.value.rows.map((row) => row.map((cell) => {
+            const { n, u } = measure(cell);
+            return texValue(n, u, 9);
+          })));
         const v = measure(b.value);
         return "\\left(" + texValue(v.n, v.u, 9) + "\\right)";
       }
@@ -424,7 +1021,28 @@ export function tex(
       const role = forcedUnit ? "unit" : "variable";
       return "\\htmlData{ms-role=" + role + "}{" + out + "}";
     }
+    if (n.type === "ArrayNode") {
+      const rows = matrixNodes(n);
+      return rows
+        ? texMatrix(rows.map((row) => row.map((cell) => write(cell))))
+        : texVector(n.items!.map((item) => write(item)));
+    }
+    if (n.type === "AccessorNode") {
+      const target = n.object!;
+      const collection = target.type === "ParenthesisNode"
+        ? "\\left(" + write(target.content!) + "\\right)"
+        : write(target, 6);
+      return collection + "\\left[" +
+        n.index!.dimensions.map((index) => write(index)).join("\\,;\\,") + "\\right]";
+    }
     const args = n.args!;
+    if (n.piecewise) {
+      const rows = [];
+      for (let i = 0; i < args.length - 1; i += 2)
+        rows.push(write(args[i + 1]) + "&" + (semantic ? "" : "\\text{se }") + write(args[i]));
+      rows.push(write(args.at(-1)!) + "&\\text{senão}");
+      return "\\begin{cases}" + rows.join("\\\\") + "\\end{cases}";
+    }
     if (n.type === "FunctionNode" && typeof n.fn === "object") {
       const name = n.fn.name;
       if (name === "sqrt" && args.length === 1)
@@ -442,26 +1060,42 @@ export function tex(
     const op = n.op!;
     const rank = operatorRank(op, args.length);
     let out: string;
-    if (args.length === 1) out = op + write(args[0], rank);
+    if (args.length === 1) out = (op === "not" ? "\\neg " : op) + write(args[0], rank);
     else if (op === "/")
       out = "\\frac{" + write(args[0]) + "}{" + write(args[1]) + "}";
     else if (op === "^")
       out = "{" + write(args[0], rank + 1) + "}^{" + write(args[1]) + "}";
     else {
-      let sign = op === "==" ? "=" : op;
-      let right = write(args[1], rank + 1);
+      let sign = ({
+        "==": "=", "!=": "\\ne ", "<=": "\\le ", ">=": "\\ge ",
+        and: "\\land ", or: "\\lor ",
+      } as Record<string, string>)[op] ?? op;
+      // Offer breaks only between outer additive or comparison operands. Fractions,
+      // products with units, powers, function arguments and unary signs stay intact.
+      const breakable =
+        atLine && rank >= parent && (comparisons.has(op) || ["+", "-"].includes(op));
+      let right = write(args[1], rank + 1, breakable);
       if (op === "*") {
         const quantity =
           args[1].type === "SymbolNode" && args[1].name?.startsWith("u__");
-        sign = quantity || product === "juxtaposed" ? "\\," : "\\cdot ";
-        if (product === "juxtaposed" && /^[{]*[+\-\d]/.test(right))
+        // Juxtaposing a bracketed vector would look like an index access.
+        const juxtaposed = product === "juxtaposed" &&
+          !right.startsWith("\\left[") && !right.startsWith("\\begin{bmatrix}");
+        sign = quantity || juxtaposed ? "\\," : "\\cdot ";
+        if (juxtaposed && /^[{]*[+\-\d]/.test(right))
           right = "\\left(" + right + "\\right)";
       }
-      out = write(args[0], rank + (op === "==" ? 1 : 0)) + sign + right;
+      if (n === focus?.node && focus.operator)
+        sign = "\\boxed{" + (op === "*" ? "\\cdot" : sign) + "}";
+      out =
+        write(args[0], rank + (comparisons.has(op) ? 1 : 0), breakable) +
+        (breakable ? "\u200b" : "") +
+        sign +
+        right;
     }
     return rank < parent ? "\\left(" + out + "\\right)" : out;
   }
-  return write(root, parent);
+  return write(root, parent, printBreaks);
 }
 function statementLatex(
   s: ReturnType<typeof statement>,
@@ -469,14 +1103,15 @@ function statementLatex(
   scope?: Scope,
   product?: Equation["product"],
   semantic = false,
+  printBreaks = false,
 ) {
   const label = mathName;
-  const left = s.name
+  const left = s.targets ? texVector(s.targets.map(label)) + "\\coloneq " : s.name
     ? label(s.name) +
       (s.params ? "\\left(" + s.params.map(label).join(";") + "\\right)" : "") +
-      "\\coloneq "
+      (s.global ? "\\equiv " : "\\coloneq ")
     : "";
-  return left + tex(n, scope, false, 0, product, semantic);
+  return left + tex(n, scope, false, 0, product, semantic, printBreaks);
 }
 export function expressionLatex(
   source: string,
@@ -490,7 +1125,12 @@ export function expressionLatex(
   );
 }
 function message(e: unknown) {
-  if (e instanceof UnresolvedName) return e.message;
+  if (
+    e instanceof UnresolvedName ||
+    e instanceof TracedError ||
+    e instanceof InvalidBinding
+  )
+    return e.message;
   const m = e instanceof Error ? e.message : String(e);
   if (
     /units?|dimension|matching|type of argument|base equal|multiplyUnit/i.test(
@@ -503,6 +1143,11 @@ function message(e: unknown) {
 }
 function recordError(result: Result, error: unknown, regionId: string) {
   result.error = message(error);
+  result.diagnostic =
+    error instanceof TracedError
+      ? error.step
+      : { regionId, message: result.error };
+  if (error instanceof TracedError) error = error.unresolved;
   if (error instanceof UnresolvedName) {
     result.unresolved = {
       symbol: error.symbol,
@@ -512,13 +1157,13 @@ function recordError(result: Result, error: unknown, regionId: string) {
     };
   }
 }
-export function equationDeclaration(
+export function definitionHeader(
   b: Pick<Equation, "source" | "sourceFormat">,
 ) {
   if (b.sourceFormat !== "latex") return statement(b.source);
   // A partial visual redefinition still shadows the previous value of that name.
-  const at = /\\coloneqq?\b|:=/.exec(b.source);
-  if (!at) return null;
+  const at = /\\(?:coloneqq?|equiv)\b|::=|[≔≡]|:=/.exec(b.source);
+  if (!at) return statement("");
   const left = b.source.slice(0, at.index);
   // A style group can wrap the entire formula, including the assignment.
   let open = 0;
@@ -527,60 +1172,244 @@ export function equationDeclaration(
     if (match[0] === "}") open--;
   }
   return statement(
-    fromLatex(left + "}".repeat(Math.max(0, open)), true) + " :=",
+    fromLatex(left + "}".repeat(Math.max(0, open)), true) +
+      (at[0] === "\\equiv" || /::=|[≔≡]/.test(at[0]) ? " ::=" : " :="),
   );
 }
-function equation(b: Equation, scope: Scope): Result {
+function equation(
+  b: Equation,
+  scope: Scope,
+  indexBase: IndexBase,
+  diagnosis?: DiagnosticStep,
+): Result {
   const result: Result = {
     latex: "",
     symbols: [],
     dependencies: new Map(),
     definitionIds: new Set(),
   };
+  const roots: RootReport[] = [];
   let name = "";
+  const origin: Pick<Binding, "id" | "scope"> = { id: b.id };
+  const declaredError = diagnosis ? new TracedError(diagnosis) : undefined;
   try {
+    const s = definitionHeader(b);
+    name = s.name;
+    if (s.global) {
+      result.scope = origin.scope = "global";
+      result.name = name;
+    }
     if (b.sourceFormat === "latex") {
-      name = equationDeclaration(b)?.name ?? "";
+      if (declaredError) throw declaredError;
       tree(statement(fromLatex(b.source)).body);
       throw new Error(
         "Confirme o rascunho no editor matemático para calcular.",
       );
     }
-    const s = statement(b.source);
-    name = s.name;
     result.name = name;
     result.evaluate = s.evaluate;
     const n = tree(s.body);
+    const site: EvaluationSite = {
+      regionId: b.id,
+      root: n,
+      ...(s.global ? { globalOrigin: { id: b.id, name } } : {}),
+    };
     const definitionScope = s.params ? new Map(scope) : scope;
     for (const p of s.params ?? []) definitionScope.set(p, { id: "" });
-    result.latex = statementLatex(s, n, definitionScope, b.product);
+    result.printTerms = statementLatex(
+      s,
+      n,
+      definitionScope,
+      b.product,
+      false,
+      true,
+    ).split("\u200b");
+    result.latex = result.printTerms.join("");
+    if (declaredError) throw declaredError;
     if (s.params) {
-      references(n, definitionScope, s.params, result);
+      references(n, definitionScope, s.params, result, site);
       scope.set(name, {
-        id: b.id,
-        fn: { params: s.params, node: n, scope: definitionScope },
+        ...origin,
+        fn: { id: b.id, params: s.params, node: n, scope: definitionScope },
       });
     } else {
-      const value = visit(n, scope, result, { left: 6000 });
-      const v = measure(value, b.unit);
-      Object.assign(result, {
-        value,
-        number: v.n,
-        unit: v.u,
-        display:
-          numberText(v.n, b.precision) + (v.u ? " " + unitText(v.u) : ""),
-      });
-      if (b.substitution && result.dependencies.size)
-        result.substitution = tex(n, scope, true, 0, b.product);
-      if (name) scope.set(name, { id: b.id, value });
+      const branches: BranchChoice[] = [];
+      const value = visit(
+        n,
+        scope,
+        result,
+        { left: 6000 },
+        indexBase,
+        { ...site, branches, roots },
+      );
+      const assignments = s.targets ? assignmentValues(value, s.targets) : undefined;
+      const display = ({ n, u }: ReturnType<typeof measure>) =>
+        quantityText(n, u, b.precision);
+      if (isVector(value)) {
+        const parts = value.elements.map((item) => measure(item, b.unit));
+        result.display = "[" + parts.map(display).join("; ") + "]";
+        result.collectionLatex = texVector(parts.map(({ n, u }) => texValue(n, u, b.precision)));
+      } else if (isMatrix(value)) {
+        const parts = value.rows.map((row) => row.map((item) => measure(item, b.unit)));
+        result.matrixSize = { height: parts.length, width: parts[0].length };
+        result.display = matrixLine(parts.map((row) => row.map(display)));
+        result.collectionLatex = texMatrix(parts.map((row) => row.map(({ n, u }) => texValue(n, u, b.precision))));
+      } else {
+        const v = measure(value, b.unit);
+        result.number = v.n;
+        result.unit = v.u;
+        result.temperatureKind = isTemperature(value) ? value.kind : undefined;
+        result.display = display(v);
+      }
+      result.value = value;
+      if (branches.length) result.branches = branches;
+      if (b.substitution && result.dependencies.size) {
+        result.printSubstitution = tex(
+          n,
+          scope,
+          true,
+          0,
+          b.product,
+          false,
+          true,
+        ).split("\u200b");
+        result.substitution = result.printSubstitution.join("");
+      }
+      if (name) scope.set(name, { ...origin, value });
+      if (assignments && s.targets)
+        s.targets.forEach((target, i) => scope.set(target, { ...origin, value: assignments[i] }));
     }
   } catch (e) {
-    recordError(result, e, b.id);
-    if (name) scope.set(name, { id: b.id, error: result.error });
+    recordError(result, declaredError ?? e, b.id);
+    if (name)
+      scope.set(name, {
+        ...origin,
+        error: result.error,
+        diagnostic: result.diagnostic,
+      });
   }
+  if (roots.length) result.roots = roots;
   return result;
 }
-function graph(b: Plot, scope: Scope): Result {
+function declarations(regions: readonly Block[]) {
+  const headers = new Map<string, Declaration>();
+  for (const block of regions) {
+    if (block.kind !== "equation") continue;
+    try {
+      const header = definitionHeader(block);
+      if (header.name || header.targets) headers.set(block.id, { block, header });
+    } catch {
+      // Invalid headers are diagnosed by the equation itself.
+    }
+  }
+  return headers;
+}
+function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: IndexBase) {
+  const scope: Scope = new Map();
+  const globals = new Map<string, Declaration>();
+  const results = new Map<string, Result>();
+  for (const def of headers.values()) {
+    const { name, global } = def.header;
+    if (!global || globals.has(name)) continue;
+    globals.set(name, def);
+    scope.set(name, { id: def.block.id, scope: "global", pending: true });
+  }
+  const cycles = circularDefinitions(globals);
+  for (const { block, header } of headers.values()) {
+    if (!header.global) continue;
+    const name = header.name;
+    const primary = globals.get(name)!.block;
+    if (primary.id !== block.id) {
+      results.set(
+        block.id,
+        equation(block, new Map(), indexBase, {
+          regionId: block.id,
+          message: `Definição global duplicada de ${name}. Vale a primeira na ordem da folha.`,
+          cause: {
+            regionId: primary.id,
+            message: `Primeira definição global de ${name}.`,
+          },
+        }),
+      );
+    } else {
+      results.set(block.id, equation(block, scope, indexBase, cycles.get(name)));
+    }
+  }
+  return { scope, results };
+}
+function ordinaryPass(headers: ReadonlyMap<string, Declaration>, scope: Scope, indexBase: IndexBase) {
+  const pending = new Map<string, string[]>();
+  for (const { block, header } of headers.values()) {
+    if (header.global) continue;
+    for (const name of header.targets ?? [header.name]) {
+      const queue = pending.get(name);
+      if (queue) queue.push(block.id);
+      else pending.set(name, [block.id]);
+      if (!scope.has(name)) scope.set(name, { id: block.id, pending: true });
+    }
+  }
+  return (block: Equation) => {
+    const result = equation(block, scope, indexBase);
+    const header = headers.get(block.id)?.header;
+    for (const name of header ? header.targets ?? [header.name] : []) {
+      const queue = pending.get(name);
+      queue?.shift();
+      if (header?.targets && result.error) {
+        const binding = scope.get(name);
+        // Only withdraw this group's pending slots. A prior binding is never modified.
+        if (binding?.pending && binding.id === block.id) {
+          const next = queue?.[0];
+          if (next) scope.set(name, { id: next, pending: true });
+          else scope.delete(name);
+        }
+      }
+    }
+    return result;
+  };
+}
+type CalculationDocument = Pick<Worksheet, "blocks"> & Partial<Pick<Worksheet, "indexBase">>;
+
+export function visibleGlobals(
+  { blocks, indexBase = DEFAULT_INDEX_BASE }: CalculationDocument,
+  regionId: string,
+  source: string,
+  sourceFormat?: "latex",
+) {
+  const regions = ordered(blocks);
+  const index = regions.findIndex((block) => block.id === regionId);
+  const target = regions[index];
+  if (target?.kind !== "equation") return [];
+  regions[index] = { ...target, source, sourceFormat };
+  const headers = declarations(regions);
+  const { scope } = globalScope(headers, indexBase);
+  const current = headers.get(regionId)?.header;
+  const shadowed = new Set<string>();
+  const earlierGlobals = new Set<string>();
+  const before = regions.slice(0, index);
+  if (!current?.global && before.some((block) => headers.get(block.id)?.header.targets)) {
+    const run = ordinaryPass(headers, scope, indexBase);
+    for (const block of before)
+      if (block.kind === "equation" && !headers.get(block.id)?.header.global) run(block);
+  } else {
+    for (const block of before) {
+      const header = headers.get(block.id)?.header;
+      if (!header) continue;
+      if (header.global) earlierGlobals.add(block.id);
+      else shadowed.add(header.name);
+    }
+  }
+  const suggestions: { name: string; id: string; params?: string[] }[] = [];
+  for (const [name, binding] of scope) {
+    if (binding.scope !== "global" || binding.error || binding.pending || current?.params?.includes(name))
+      continue;
+    if (current?.global) {
+      if (!earlierGlobals.has(binding.id)) continue;
+    } else if (shadowed.has(name)) continue;
+    suggestions.push({ name, id: binding.id, params: binding.fn?.params });
+  }
+  return suggestions;
+}
+function graph(b: Plot, scope: Scope, indexBase: IndexBase): Result {
   const result: Result = {
     latex: "",
     symbols: [],
@@ -592,42 +1421,59 @@ function graph(b: Plot, scope: Scope): Result {
     if (!identifier.test(variable) || reservedName(variable))
       throw new Error("Informe a variável do eixo horizontal.");
     const budget = { left: 125000 };
-    const first = visit(tree(b.start), scope, result, budget),
-      last = visit(tree(b.end), scope, result, budget);
+    const evaluate = (root: MathNode, bindings: Scope, branches?: BranchChoice[]) =>
+      scalar(visit(root, bindings, result, budget, indexBase, { regionId: b.id, root, branches }));
+    const first = evaluate(tree(b.start), scope),
+      last = evaluate(tree(b.end), scope);
     const lo = measure(first, b.xUnit),
       hi = measure(last, b.xUnit || lo.u);
-    if (hi.n <= lo.n || typeof first !== typeof last)
+    if (
+      hi.n <= lo.n ||
+      typeof first !== typeof last ||
+      (isTemperature(first) &&
+        (!isTemperature(last) || first.kind !== last.kind))
+    )
       throw new Error(
         "O fim do domínio precisa ser maior que o início e usar uma unidade compatível.",
       );
     const n = tree(b.expression);
-    references(n, scope, [variable], result);
+    references(n, scope, [variable], result, { regionId: b.id, root: n });
     const points: Curve["points"] = [],
+      branchPoints: NonNullable<Curve["branches"]> = [],
       local = new Map(scope);
-    let yUnit: string | undefined = b.yUnit || undefined,
-      cause = "";
+    let yUnit: string | undefined;
+    const xTemperature = thermalUnit(thermalNotation(lo.u));
+    let cause: unknown;
     for (let i = 0; i <= 80; i++) {
       const x = lo.n + ((hi.n - lo.n) * i) / 80;
       local.set(variable, {
         id: "",
-        value: lo.u ? math.multiply(x, unitScale(lo.u)) : x,
+        value: xTemperature
+          ? temperatureAt(x, xTemperature)
+          : lo.u
+            ? math.multiply(x, unitScale(lo.u))
+            : x,
       });
-      let v: Scalar;
+      let v: Quantity;
+      const branches: BranchChoice[] = [];
       try {
-        v = visit(n, local, result, budget);
+        v = evaluate(n, local, branches);
       } catch (e) {
-        cause = message(e);
+        cause ??= e;
         points.push(null);
+        branchPoints.push(null);
         continue;
       }
-      const y = measure(v, yUnit);
-      if (yUnit === undefined) yUnit = y.u;
+      const y = measure(v, yUnit ?? b.yUnit);
+      yUnit ??= y.u;
       points.push([x, y.n]);
+      branchPoints.push(branches.length ? branches : null);
     }
     if (points.every((p) => p === null))
-      throw new Error(cause || "Nenhum valor real no domínio.");
+      throw cause ?? new Error("Nenhum valor real no domínio.");
     result.plot = {
       points,
+      ...(branchPoints.some(Boolean) ? { branches: branchPoints } : {}),
       xUnit: unitText(lo.u),
       yUnit: unitText(yUnit ?? ""),
     };
@@ -636,24 +1482,37 @@ function graph(b: Plot, scope: Scope): Result {
   }
   return result;
 }
-export function calculate({ blocks }: Pick<Worksheet, "blocks">) {
-  const scope: Scope = new Map(),
-    results = new Map<string, Result>();
+export function calculate({
+  blocks,
+  indexBase = DEFAULT_INDEX_BASE,
+}: CalculationDocument) {
+  const results = new Map<string, Result>();
   const regions = ordered(blocks);
-  // A future definition must never silently acquire the meaning of a unit (e.g. L).
-  for (const b of regions)
-    if (b.kind === "equation") {
-      try {
-        const name = equationDeclaration(b)?.name ?? "";
-        if (name && !scope.has(name))
-          scope.set(name, { id: b.id, pending: true });
-      } catch {
-        /* Diagnosed when the region is evaluated. */
-      }
-    }
+  const headers = declarations(regions);
+  const { scope, results: globalResults } = globalScope(headers, indexBase);
+  const run = ordinaryPass(headers, scope, indexBase);
   for (const b of regions) {
-    if (b.kind === "equation") results.set(b.id, equation(b, scope));
-    if (b.kind === "plot") results.set(b.id, graph(b, scope));
+    if (b.kind === "equation")
+      results.set(b.id, globalResults.get(b.id) ?? run(b));
+    if (b.kind === "plot") results.set(b.id, graph(b, scope, indexBase));
+  }
+  // Linked results may precede their source on the sheet.
+  for (const b of regions) {
+    if (b.kind !== "summary") continue;
+    const cause = results.get(b.target)?.diagnostic;
+    if (cause)
+      results.set(b.id, {
+        latex: "",
+        symbols: [],
+        dependencies: new Map(),
+        definitionIds: new Set([b.target]),
+        error: "O resultado vinculado contém erro.",
+        diagnostic: {
+          regionId: b.id,
+          message: "O resultado vinculado contém erro.",
+          cause,
+        },
+      });
   }
   return results;
 }

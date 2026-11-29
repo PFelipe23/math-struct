@@ -109,6 +109,52 @@ export const nativeFunctions = new Map<string, FunctionHelp>([
       variadic: true,
     },
   ],
+  [
+    "raiz",
+    {
+      description: "Raiz escalar por bisseção",
+      parameters: [
+        "função",
+        "limite_inferior",
+        "limite_superior",
+        "tolerância",
+        "iterações",
+      ],
+      domain:
+        "Use uma função de um argumento, um intervalo com mudança de sinal e tolerância positiva com a dimensão do intervalo. Para o exemplo, defina f(x) := x^2 - 2.",
+      example: "raiz(f; 1; 2; 1e-10; 100)",
+    },
+  ],
+  [
+    "transposta",
+    {
+      description: "Transposta de matriz",
+      parameters: ["matriz"],
+      domain:
+        "Informe uma matriz. As linhas tornam-se colunas e as unidades das células são preservadas.",
+      example: "transposta([[1; 2]; [3; 4]])",
+    },
+  ],
+  [
+    "linha",
+    {
+      description: "Extrair linha de uma matriz",
+      parameters: ["matriz", "índice"],
+      domain:
+        "Use um índice inteiro dentro dos limites, conforme a base de índices da memória.",
+      example: "linha([[1; 2]; [3; 4]]; 1)",
+    },
+  ],
+  [
+    "coluna",
+    {
+      description: "Extrair coluna de uma matriz",
+      parameters: ["matriz", "índice"],
+      domain:
+        "Use um índice inteiro dentro dos limites, conforme a base de índices da memória.",
+      example: "coluna([[1; 2]; [3; 4]]; 1)",
+    },
+  ],
 ]);
 
 export function functionSignature(name: string, help: FunctionHelp) {

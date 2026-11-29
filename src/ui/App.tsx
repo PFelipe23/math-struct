@@ -44,6 +44,7 @@ import {
 import { calculate } from "../core/engine";
 import {
   deserialize,
+  fileName,
   type RegionTransfer,
   MAX_FILE_BYTES,
   validImage,
@@ -82,6 +83,7 @@ import type {
 } from "./InlineEditor";
 import { Paper, RegionLayer, type RegionProps } from "./Paper";
 import { FreeCanvas, type FreeCanvasHandle } from "./FreeCanvas";
+import { officePrintSettings } from "./ReportSettings";
 import { PrintSettings } from "./PrintSettings";
 import {
   paperGeometry,
@@ -135,6 +137,28 @@ function isEditorEvent(e: Event) {
           n.isContentEditable),
     );
 }
+async function readEmbeddedImage(file: File, maxBytes: number) {
+  if (
+    !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
+    file.size > maxBytes
+  )
+    throw new Error(
+      "Escolha PNG, JPEG ou WebP com até " +
+        (maxBytes === 524288 ? "512 KiB." : "4 MiB."),
+    );
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Falha ao ler a imagem."));
+    reader.readAsDataURL(file);
+  });
+  if (!validImage(url)) throw new Error("Imagem inválida.");
+  const img = new globalThis.Image();
+  img.src = url;
+  await img.decode();
+  return { url, img };
+}
+
 export function App() {
   const { history, dispatch, edit, draftStatus } = useDocument(),
     doc = history.doc;
@@ -171,6 +195,9 @@ export function App() {
   const [zoom, setZoom] = useState(1),
     [available, setAvailable] = useState(880),
     [notice, setNotice] = useState("");
+  const [openedName, setOpenedName] = useState<string | null>(null);
+  const reportFileName = openedName ?? fileName(doc.title);
+  const logoRequest = useRef(0);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [rulers, setRulers] = useState(false);
   const [rulerUnit, setRulerUnit] = useState<RulerUnit>("px");
@@ -192,7 +219,10 @@ export function App() {
     currentDoc.current = doc;
     setSpacePreview(null);
   }, [doc]);
-  const pages = useMemo(() => projectPages(doc), [doc]);
+  const pages = useMemo(
+    () => projectPages(doc, reportFileName),
+    [doc, reportFileName],
+  );
   const geometry = pages[0].geometry;
   const page = pages.find((p) => p.id === pageId) ?? pages[0],
     pageIndex = pages.indexOf(page);
@@ -224,7 +254,10 @@ export function App() {
       ),
     [free, viewBlocks],
   );
-  const results = useMemo(() => calculate({ blocks }), [blocks]);
+  const results = useMemo(
+    () => calculate({ blocks, indexBase: doc.indexBase }),
+    [blocks, doc.indexBase],
+  );
   const errors = [...results.values()].filter((r) => r.error).length;
   const stage = useRef<HTMLDivElement>(null),
     menu = useRef<HTMLDivElement>(null),
@@ -385,6 +418,32 @@ export function App() {
       setNotice(problem(e));
     }
   }
+  async function setReportLogo(file: File | null) {
+    const request = ++logoRequest.current,
+      origin = session.current;
+    try {
+      const logo = file
+        ? (await readEmbeddedImage(file, 512 * 1024)).url
+        : undefined;
+      if (request !== logoRequest.current || origin !== session.current) return;
+      configurePaper({ report: { ...currentDoc.current.print.report, logo } });
+    } catch (e) {
+      if (request === logoRequest.current && origin === session.current)
+        setNotice(problem(e));
+    }
+  }
+  function newDocument() {
+    const next = blank();
+    try {
+      const preset = officePrintSettings();
+      if (preset) Object.assign(next.print, preset);
+    } catch {
+      setNotice(
+        "O padrão local não pôde ser carregado. Documento criado com papel A4.",
+      );
+    }
+    reset(next);
+  }
   function changeBreak(
     action: "insert" | "move" | "remove",
     id: string,
@@ -409,12 +468,12 @@ export function App() {
       setNotice(problem(e));
     }
   }
-  function jump(id: string) {
+  function jump(id: string, revealInFreeView = false) {
     const b = doc.blocks.find((b) => b.id === id);
     if (!b) return;
     setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, b.y)].id);
     choose(id);
-    if (free || b.scratch) {
+    if (free || b.scratch || revealInFreeView) {
       if (!free) setViewMode("free");
       revealRegion(b);
       return;
@@ -427,7 +486,12 @@ export function App() {
         ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
     );
   }
-  function reset(next: Worksheet, location: string | null = null) {
+  function reset(
+    next: Worksheet,
+    location: string | null = null,
+    name?: string,
+  ) {
+    setOpenedName(name ?? location?.split(/[\\/]/).pop() ?? null);
     cancelPendingInspector();
     session.current++;
     setViewMode("free");
@@ -482,7 +546,7 @@ export function App() {
     }
     const id = uid();
     const added = applyPageLayout((d) => {
-      const startY = projectPages(d).at(-1)!.endY;
+      const startY = projectPages(d, reportFileName).at(-1)!.endY;
       const next = {
         id,
         name: "Página " + (d.print.breaks.length + 1),
@@ -503,7 +567,7 @@ export function App() {
     const target = pageIndex + dir;
     if (target < 0 || target >= pages.length) return;
     applyPageLayout((d) => {
-      const reordered = projectPages(d);
+      const reordered = projectPages(d, reportFileName);
       const index = reordered.findIndex((p) => p.id === page.id);
       if (index < 0 || !reordered[index + dir]) return d;
       reordered.splice(index + dir, 0, reordered.splice(index, 1)[0]);
@@ -517,7 +581,7 @@ export function App() {
       applyPageLayout((d) =>
         arrangePages(
           d,
-          projectPages(d).filter((p) => p.id !== page.id),
+          projectPages(d, reportFileName).filter((p) => p.id !== page.id),
         ),
       )
     )
@@ -774,6 +838,9 @@ export function App() {
       const reply = await saveDocument(snapshot, path.current, asCopy);
       if (reply.saved && origin === session.current) {
         path.current = reply.path;
+        setOpenedName(
+          reply.path?.split(/[\\/]/).pop() ?? fileName(snapshot.title),
+        );
         saved.current = snapshot;
         if (asCopy) dispatch({ type: "saveAs", source, copy: snapshot });
         setNotice("Arquivo .mathstruct salvo.");
@@ -804,7 +871,7 @@ export function App() {
       if (file.size > MAX_FILE_BYTES)
         throw new Error("O arquivo excede 16 MiB.");
       const next = deserialize(await file.text());
-      replace(() => reset(next));
+      replace(() => reset(next, null, file.name));
     } catch (e) {
       setNotice(problem(e));
     }
@@ -818,21 +885,7 @@ export function App() {
     const origin = session.current;
     const target = imageTarget.current;
     try {
-      if (
-        !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
-        file.size > 4 * 1024 * 1024
-      )
-        throw new Error("Escolha PNG, JPEG ou WebP com até 4 MiB.");
-      const url = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error("Falha ao ler a imagem."));
-        reader.readAsDataURL(file);
-      });
-      if (!validImage(url)) throw new Error("Imagem inválida.");
-      const img = new globalThis.Image();
-      img.src = url;
-      await img.decode();
+      const { url, img } = await readEmbeddedImage(file, 4 * 1024 * 1024);
       if (session.current !== origin) return;
       if (target) updateId(target, { src: url });
       else
@@ -1138,7 +1191,10 @@ export function App() {
     >
       <header className="app-header">
         <div className="brand">
-          <img src={import.meta.env.BASE_URL + "mathstruct-pitagoras.webp"} alt="" />
+          <img
+            src={import.meta.env.BASE_URL + "mathstruct-pitagoras.webp"}
+            alt=""
+          />
           <span>
             Math<strong>Struct</strong>
           </span>
@@ -1180,7 +1236,7 @@ export function App() {
           </button>
           {fileMenu && (
             <div className="dropdown">
-              <button onClick={() => replace(() => reset(blank()))}>
+              <button onClick={() => replace(newDocument)}>
                 <FilePlus2 />
                 Novo documento
               </button>
@@ -1339,7 +1395,8 @@ export function App() {
                     >
                       <Icon size={14} aria-hidden="true" />
                       <span>
-                        {name}{b.scratch && " · Rascunho"}
+                        {name}
+                        {b.scratch && " · Rascunho"}
                       </span>
                     </button>
                   );
@@ -1550,11 +1607,14 @@ export function App() {
           </div>
           {printOpen && (
             <PrintSettings
+              reportFileName={reportFileName}
               settings={doc.print}
               breaks={doc.print.breaks}
               line={breakLine}
               onLine={setBreakLine}
               onSettings={configurePaper}
+              onLogo={setReportLogo}
+              onNotice={setNotice}
               onBreak={changeBreak}
               onClose={() => setPrintOpen(false)}
             />
@@ -1668,6 +1728,7 @@ export function App() {
                 }}
               >
                 <Paper
+                  reportFileName={reportFileName}
                   doc={doc}
                   page={page}
                   index={pageIndex}
@@ -1706,11 +1767,15 @@ export function App() {
             onOrder={orderPage}
             onRemovePage={removePage}
             onDoc={(title) => edit((d) => ({ ...d, title }), "document-title")}
+            onIndexBase={(indexBase) => edit((d) => ({ ...d, indexBase }))}
             onPage={renamePage}
             onEdit={() => selected && openEditor(selected.id)}
             onImage={() => selected && pickImage(selected.id)}
             onDelete={remove}
             onJump={jump}
+            onDiagnosticJump={(id) => {
+              if (commitEditor()) jump(id, true);
+            }}
             onClose={() => setInsp(false)}
             onSummary={(id) =>
               add("summary", null, {
@@ -1722,10 +1787,26 @@ export function App() {
         )}
       </main>
       <footer className="status">
-        <span className={errors ? "bad-status" : "good-status"}>
-          {errors ? <ListX size={14} /> : <CheckCircle2 size={14} />}{" "}
-          {errors ? errors + " região(ões) com erro" : "Cálculos atualizados"}
-        </span>
+        {errors ? (
+          <button
+            className="bad-status"
+            title="Rastrear erros de cálculo"
+            onClick={() => {
+              if (!commitEditor()) return;
+              const id =
+                results.get(selection)?.diagnostic?.regionId ??
+                [...results.values()].find((r) => r.diagnostic)?.diagnostic
+                  ?.regionId;
+              if (id) jump(id, true);
+            }}
+          >
+            <ListX size={14} /> {errors} região(ões) com erro
+          </button>
+        ) : (
+          <span className="good-status">
+            <CheckCircle2 size={14} /> Cálculos atualizados
+          </span>
+        )}
         <span className="status-count">{viewBlocks.length} regiões</span>
         {liveSelection.length > 0 && (
           <span aria-live="polite" aria-label="Seleção de regiões">
@@ -1932,14 +2013,19 @@ export function App() {
         </div>
       )}
       <PrintOutput
+        reportFileName={reportFileName}
         key={doc.documentId}
         doc={doc}
         results={results}
         printing={printing}
         open={outputOpen}
+        onApply={(position) => {
+          applyLayout({ positions: [position] });
+          setOutputOpen(false);
+        }}
         onInspect={(id) => {
           setOutputOpen(false);
-          jump(id);
+          jump(id, true);
         }}
         onClose={() => setOutputOpen(false)}
       />

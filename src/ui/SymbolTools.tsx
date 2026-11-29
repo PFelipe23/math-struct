@@ -7,6 +7,7 @@ import {
   prettyName,
   reservedName,
   setTokenRole,
+  unitSpelling,
   symbolTokens,
 } from "../core/syntax";
 
@@ -20,7 +21,14 @@ export const roleNames = {
   unresolved: "Nome ainda indisponível",
 };
 export function symbolDescription(use: SymbolUse) {
-  const role = roleNames[use.role];
+  let role = roleNames[use.role];
+  if (use.scope === "global")
+    role =
+      use.role === "unresolved"
+        ? "Global ainda indisponível"
+        : use.role === "function"
+          ? "Função global"
+          : "Variável global";
   const choice =
     use.role === "unit" || use.explicit
       ? use.explicit
@@ -28,7 +36,7 @@ export function symbolDescription(use: SymbolUse) {
         : " · automática"
       : "";
   return (
-    prettyName(use.name) +
+    (use.role === "unit" ? unitSpelling(use.name) : prettyName(use.name)) +
     (prettyName(use.name) !== use.name ? " (" + use.name + ")" : "") +
     " — " +
     role +
@@ -153,10 +161,7 @@ export function SymbolTools({
                       source,
                       token,
                       e.target.value as
-                        | "auto"
-                        | "variable"
-                        | "unit"
-                        | "constant",
+                        "auto" | "variable" | "unit" | "constant",
                     ),
                   );
                   setError("");

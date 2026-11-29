@@ -14,7 +14,7 @@ import {
   type Suggestion,
 } from "../core/assistance";
 import {
-  equationDeclaration,
+  definitionHeader,
   expressionLatex,
   mathName,
   type Result,
@@ -45,7 +45,7 @@ export function useMathAssistance({
   results,
   onLinear,
 }: {
-  mode: "visual" | "linear";
+  mode: "visual" | "linear" | "matrix";
   field: RefObject<MathfieldElement | null>;
   input: RefObject<HTMLInputElement | null>;
   doc?: Worksheet;
@@ -65,6 +65,7 @@ export function useMathAssistance({
   );
 
   function readContext(manual: boolean): Request | null {
+    if (mode === "matrix") return null;
     const editor = mode === "linear" ? input.current : field.current;
     if (!editor) return null;
     const visual = !(editor instanceof HTMLInputElement);
@@ -80,7 +81,7 @@ export function useMathAssistance({
     let local: string[] = [];
     try {
       local =
-        equationDeclaration({
+        definitionHeader({
           source,
           sourceFormat: visual ? "latex" : undefined,
         })?.params ?? [];

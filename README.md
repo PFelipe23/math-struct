@@ -35,6 +35,10 @@ No texto, **Enter** começa um parágrafo e **Shift+Enter** insere uma quebra de
 
 **Ctrl/⌘+Enter** ou o botão **Aplicar** confirma a edição. **Esc** cancela e devolve o foco à região. Em equações e rótulos, **Enter** também confirma. Ao selecionar outra região ou salvar, o MathStruct aplica a edição válida. **Desfazer** recupera o conteúdo anterior de uma vez.
 
+### Rastrear um erro de cálculo
+
+Clique na contagem de erros no rodapé e escolha o **Resultado investigado**. O inspetor mostra o caminho da **Causa inicial** até esse resultado. Clique em uma etapa para localizar a região na folha e ver o operador ou argumento destacado. Na origem, abra **Resultados afetados** para ver quais cálculos dependem dela. **Voltar ao resultado investigado** recupera a seleção inicial. Ao corrigir ou mover uma definição, a cadeia acompanha o recálculo da memória.
+
 ### Selecionar e reorganizar regiões
 
 Arraste no espaço vazio para desenhar um retângulo: todas as regiões que ele tocar, mesmo parcialmente, entram na seleção. **Shift**, **Ctrl** ou **⌘ + clique** adicionam ou retiram uma região; o retângulo com modificador acrescenta regiões à seleção atual. O rodapé informa a quantidade selecionada. **Esc** limpa a seleção ou cancela a prévia de um arraste.
@@ -54,6 +58,14 @@ Em um editor de texto, a seleção de regiões é colada como texto legível. De
 Em **Papel e quebras**, escolha A4, A3 ou Carta, retrato/paisagem e as quatro margens em milímetros. As alterações atualizam Limites, Páginas e o tamanho de papel enviado à impressão. O modelo mantém a reserva de cabeçalho e rodapé dos documentos antigos. Margens que deixam menos de 90 px de conteúdo são recusadas.
 
 No inspetor, marque **Rascunho (omitir do relatório)** para manter uma conta auxiliar na folha. As regiões seguintes continuam usando o valor calculado. A prévia identifica as origens de rascunho dos resultados e permite abri-las no editor. Desmarque a opção para voltar a emitir a região.
+
+Em **Papel e quebras → Identificação do relatório e padrão do escritório**, informe obra, autor, revisão e rodapé. Você pode incluir o nome do arquivo e incorporar uma imagem PNG, JPEG ou WebP de até 512 KiB. **Primeira página diferente** permite acrescentar um texto de abertura e mostrar a imagem apenas na primeira folha. A numeração usa as folhas físicas do relatório completo, inclusive quando você emite só um intervalo.
+
+**Salvar padrão do escritório** reutiliza papel, margens e identificação nos novos documentos deste perfil. **Aplicar padrão nesta memória** copia as configurações para o arquivo aberto. Cada arquivo salvo leva a própria identificação e imagem.
+
+Na saída em papel, somas, diferenças e comparações podem continuar na linha seguinte. Frações, subscritos, sinais unários e valores com unidade permanecem agrupados. Quando possível, a paginação antecipa a quebra para imprimir a equação, a substituição e o resultado juntos. Se um grupo exceder o espaço útil, confira o aviso na prévia e ajuste a escala, a orientação ou o formato do papel.
+
+O **Diagnóstico de impressão** identifica sobreposições, cortes no papel ou na área selecionada e exclusões previstas. Escolha uma região para localizá-la na área livre. Em **Prévia da separação**, confira a nova coordenada Y e as mudanças na ordem de cálculo e nas definições usadas. **Aplicar separação** move apenas a região escolhida. Use **Desfazer** para restaurar a posição anterior.
 
 Na prévia de **Exportar PDF**, escolha todo o conteúdo ou delimite um retângulo por X, Y, largura e altura em pixels lógicos. Em **Manter 100%**, regiões que atravessam uma margem continuam na folha seguinte. **Ajustar à largura** reduz o conteúdo largo para uma coluna. Leia as páginas da esquerda para a direita e depois de cima para baixo. Os botões de página permitem conferir os recortes. Para emitir apenas algumas folhas, informe números ou intervalos como `2-3, 5`. Cada plano admite até 256 páginas.
 
@@ -75,6 +87,8 @@ O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra 
 
 ## Cálculo e revisão
 
+Use `°C`, `°F` e `K` para temperaturas absolutas e `Δ°C`, `Δ°F` e `ΔK` para variações. Por exemplo, `30 °C − 20 °C` produz `10 Δ°C`, e `20 °C + 18 Δ°F` produz `30 °C`. O campo **Unidade de saída** muda a escala de apresentação. Uma variação exibida em kelvin conserva o rótulo `ΔK`.
+
 O inspetor mostra **Símbolos da expressão** e a origem de cada variável. No editor, **Papéis dos símbolos** permite escolher uma ocorrência: `@m` fixa a unidade metro e `$m` exige uma variável, enquanto `m` usa o escopo. **Apresentação matemática** configura fonte, tamanho, cor e negrito sem alterar nomes ou valores. [Política de nomes, constantes e unidades](docs/GRAMATICA.md#consultar-e-escolher-o-papel-de-um-símbolo)
 
 Para comparar grandezas, use `L == 125 cm`. Para escolher como exibir produtos, use **Multiplicação na folha** no inspetor. Uma expressão incompleta pode ser guardada como rascunho e retomada após reabrir o arquivo. [Gramática e exemplos de referência](docs/GRAMATICA.md)
@@ -83,6 +97,8 @@ Para comparar grandezas, use `L == 125 cm`. Para escolher como exibir produtos, 
 - Use `+`, `-`, `*`, `/`, `^`, parênteses, `sqrt`, `abs`, `sin`, `cos`, `tan`, `exp`, `ln`, `log`, `min` e `max`. `ln` é o logaritmo natural e `log` usa base 10. Há constantes `pi` e `e`. A multiplicação pode ser escrita como `q * L`. `qL` é um único nome.
 - Grandezas incluem comprimentos, massas, forças, tensões, tempos e ângulos, com unidades como mm, cm, m, kg, N, kN, kgf, tf, MPa, s, rad e deg. Indique a unidade de saída no inspetor, inclusive composta, como `kN*m`, `N/mm^2` ou `cm^4`. A precisão de apresentação é independente do valor usado nas contas seguintes.
 - Uma unidade junto a um valor, como `3 m`, é identificada na expressão. Use `@m` para escrever a unidade explicitamente em uma expressão onde `m` também é um nome de variável. O editor visual aceita um subconjunto de LaTeX para frações, potências, raízes, nomes, letras gregas e funções.
+- Para resolver uma raiz de `f(x) := x^2 - 2` entre 1 e 2, escreva `r := raiz(f; 1; 2; 1e-10; 100)`. O inspetor mostra separadamente estimativa, erro em `x`, resíduo e convergência. [Bisseção e exemplos com unidades](docs/GRAMATICA.md#encontrar-uma-raiz-em-um-intervalo)
+- Em **Matrizes**, edite as células e ajuste linhas e colunas na folha. Use `transposta(A)`, `A*B`, `linha(A; i)` e `coluna(A; j)` para calcular com a matriz. [Sintaxe, índices e exemplos de matrizes](docs/GRAMATICA.md#editar-matrizes-e-operar-com-linhas-e-colunas)
 - O motor percorre as regiões por posição vertical e horizontal no documento. Uma redefinição vale da sua posição em diante. Cada função conserva as definições disponíveis na sua criação. Um erro de cálculo invalida seus consumidores. O vínculo exibe o resultado de uma região específica após a avaliação da memória.
 - O gráfico XY avalia 81 amostras, incluindo os extremos. Pontos sem valor real interrompem o traçado. Em funções com polos, escolha intervalos contínuos. A amostragem desta versão é uniforme.
 - Um rascunho é mantido no armazenamento local do navegador ou do aplicativo. O rodapé informa quando esse armazenamento se esgota. O arquivo salvo é a cópia portátil da memória.

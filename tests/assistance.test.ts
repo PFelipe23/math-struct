@@ -38,7 +38,14 @@ it("os exemplos offline das funções nativas são aceitos pelo motor", () => {
     precision: 10,
     substitution: false,
   }));
+  doc.blocks.push({
+    ...doc.blocks[0],
+    id: "reference",
+    y: -1,
+    source: "f(x) := x^2 - 2",
+  } as (typeof doc.blocks)[number]);
   const results = calculate(doc);
+  results.delete("reference");
   expect(Array.from(results, ([name, result]) => [name, result.error])).toEqual(
     Array.from(nativeFunctions.keys(), (name) => [name, undefined]),
   );

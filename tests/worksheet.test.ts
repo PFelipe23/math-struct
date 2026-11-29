@@ -87,7 +87,7 @@ describe("cálculo verificável", () => {
     "foo(2)",
     "dados[2]",
     "x.a",
-    "1 < 2",
+    "1 < 2 < 3",
   ])("marca erro em %s", (s) => expect(result(s).error).toBeTruthy());
   it("rejeita saída incompatível", () =>
     expect(result("2 m", "kN").error).toBeTruthy());
@@ -297,5 +297,152 @@ describe("inserção automática por posição", () => {
     expect(next.y).toBe(start.y + 216);
     expect(start.y).toBe(2300.5);
     expect(placeBlock([obstacle], start, start.y + 150)).toBeUndefined();
+  });
+});
+
+describe("rastreio de falhas da memória", () => {
+  function ids(r: ReturnType<typeof calculate>, id: string) {
+    const trace: string[] = [];
+    for (let s = r.get(id)?.diagnostic; s; s = s.cause) trace.push(s.regionId);
+    return trace;
+  }
+
+  it("propaga a soma incompatível pela definição capturada, até depois de redefinir b", () => {
+    const d = worksheet([
+      "a := 2 m",
+      "b := a + 1 s",
+      "f(x) := b*x",
+      "b := 11",
+      "f(2)",
+      "b*2",
+    ]);
+    d.blocks.unshift({
+      ...createBlock("summary", 0, 0),
+      kind: "summary",
+      target: "4",
+      id: "link",
+    });
+    const r = calculate(d);
+    expect(ids(r, "link")).toEqual(["link", "4", "2", "1"]);
+    expect(r.get("1")?.diagnostic?.formula).toContain("\\boxed{+}");
+    expect(r.get("5")?.number).toBe(22);
+    expect(ids(r, "5")).toEqual([]);
+    patch(d, "1", { source: "b := a + 1 m" });
+    const fixed = calculate(d);
+    expect(fixed.get("4")?.display).toBe("6 m");
+    expect([...fixed.values()].some((v) => v.diagnostic)).toBe(false);
+  });
+
+  it("mantém a pilha da chamada que falhou e destaca o argumento exato", () => {
+    const d = worksheet([
+      "f(t) := sqrt(t+1) + sqrt(t-1)",
+      "g(v) := 2*f(v)",
+      "g(0)",
+      "g(3)",
+    ]);
+    const r = calculate(d);
+    expect(ids(r, "2")).toEqual(["2", "1", "0"]);
+    const origin = r.get("2")?.diagnostic?.cause?.cause;
+    expect(origin?.formula).toContain("\\sqrt{\\boxed{t-1}}");
+    expect(origin?.detail).toBe("Argumento de sqrt");
+    expect(r.get("0")?.error).toBeUndefined();
+    expect(r.get("3")?.number).toBeGreaterThan(0);
+    patch(d, "0", { source: "f(t) := abs(t-1)" });
+    expect(calculate(d).get("2")).toMatchObject({ number: 2 });
+  });
+
+  it("recalcula a causa após mover ou excluir a definição", () => {
+    const d = worksheet(["a := 1/0", "b := a+1", "a := 3", "b"]);
+    expect(ids(calculate(d), "3")).toEqual(["3", "1", "0"]);
+    patch(d, "2", { y: 35 });
+    expect(calculate(d).get("3")?.number).toBe(4);
+    d.blocks = d.blocks.filter((b) => b.id !== "0" && b.id !== "2");
+    const r = calculate(d);
+    expect(ids(r, "3")).toEqual(["3", "1"]);
+    expect(r.get("1")?.unresolved?.symbol).toBe("a");
+  });
+
+  it("preserva a primeira falha do gráfico totalmente inválido e aceita amostras válidas", () => {
+    const d = worksheet(["f(t) := sqrt(t)"]);
+    const plot = {
+      ...createBlock("plot", 0, 100),
+      kind: "plot" as const,
+      id: "plot",
+      expression: "f(x)",
+      variable: "x",
+      start: "-2",
+      end: "-1",
+      xUnit: "",
+      yUnit: "",
+    };
+    d.blocks.push(plot);
+    expect(ids(calculate(d), plot.id)).toEqual(["plot", "0"]);
+    plot.end = "1";
+    const r = calculate(d);
+    expect(r.get(plot.id)?.plot?.points[0]).toBeNull();
+    expect(ids(r, plot.id)).toEqual([]);
+  });
+});
+
+describe("temperaturas absolutas e variações", () => {
+  it.each([
+    ["-40 °C", "°F", -40, "°F"],
+    ["-459,67 °F", "K", 0, "K"],
+    ["32°F == 0 °C", "", 1, ""],
+    ["18 Δ°F + 20 °C", "°F", 86, "°F"],
+    ["30 °C - 18 Δ°F", "°C", 20, "°C"],
+    ["10 ΔK - 18 Δ°F", "Δ°C", 0, "Δ°C"],
+    ["-18 Δ°F * 2", "ΔK", -20, "ΔK"],
+    ["max(32 °F; 10 °C)", "°C", 10, "°C"],
+    ["10 W/(2 Δ°C)", "W/K", 5, "W/K"],
+    ["(5 W/K) * (2 Δ°C)", "W", 10, "W"],
+  ] as const)("calcula %s em %s", (expression, unit, value, expectedUnit) => {
+    const r = result(expression, unit);
+    expect(r.error).toBeUndefined();
+    expect(r.number).toBeCloseTo(value, 10);
+    expect(r.unit).toBe(expectedUnit);
+  });
+  it.each([
+    ["10 °C + 20 °C", "", /duas temperaturas absolutas/],
+    ["20 °C + 1 m", "", /outra dimensão/],
+    ["1 ΔK - 2 K", "", /absoluta de uma variação/],
+    ["20 °C", "Δ°F", /escala absoluta/],
+    ["20 °C", "m", /escala de temperatura/],
+    ["20 m", "K", /dimensão de temperatura/],
+    ["-1 K", "", /zero kelvin/],
+    ["0 K - 1 ΔK", "", /zero kelvin/],
+  ] as const)("explica %s em %s", (source, unit, error) => {
+    expect(result(source, unit).error).toMatch(error);
+  });
+  it("aplica a escala afim aos valores de x de um gráfico", () => {
+    const d = worksheet([]);
+    d.blocks.push({
+      ...createBlock("plot", 0, 0),
+      kind: "plot",
+      id: "plot",
+      expression: "x - 32 °F",
+      variable: "x",
+      start: "32 °F",
+      end: "212 °F",
+      xUnit: "°C",
+      yUnit: "K",
+    });
+    const r = calculate(d).get("plot")!;
+    expect(r.error).toBeUndefined();
+    expect(r.plot?.yUnit).toBe("ΔK");
+    expect(r.plot?.points[40]).toEqual([50, 50]);
+  });
+  it("conserva o significado de K como variável fora de um literal de unidade", () => {
+    const d = worksheet([
+      "K := 4",
+      "2*K",
+      "2 K",
+      "f(x) := x + 18 Δ°F",
+      "f(20 °C)",
+    ]);
+    const r = calculate(deserialize(serialize(d)));
+    expect(r.get("1")?.number).toBe(8);
+    expect(r.get("2")?.display).toBe("2 K");
+    expect(r.get("4")?.display).toBe("30 °C");
   });
 });

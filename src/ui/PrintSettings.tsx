@@ -1,3 +1,4 @@
+import { ReportSettings } from "./ReportSettings";
 import { useState, type ReactNode } from "react";
 import type { PageBreak } from "../core/model";
 import {
@@ -44,15 +45,21 @@ function Margin({
   );
 }
 export function PrintSettings({
+  reportFileName,
   settings,
   breaks,
   line,
+  onLogo,
+  onNotice,
   onLine,
   onSettings,
   onBreak,
   onClose,
 }: {
   settings: Settings;
+  reportFileName: string;
+  onLogo: (file: File | null) => void;
+  onNotice: (message: string) => void;
   breaks: readonly PageBreak[];
   line: number;
   onLine: (value: number) => void;
@@ -65,7 +72,7 @@ export function PrintSettings({
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState("");
-  const geometry = paperGeometry(settings);
+  const geometry = paperGeometry(settings, reportFileName);
   const active = breaks.find((p) => p.id === selected);
   const label = (text: string, content: ReactNode) => (
     <label>
@@ -202,6 +209,12 @@ export function PrintSettings({
           </small>
         </fieldset>
       </div>
+      <ReportSettings
+        settings={settings}
+        onSettings={onSettings}
+        onLogo={onLogo}
+        onNotice={onNotice}
+      />
     </section>
   );
 }

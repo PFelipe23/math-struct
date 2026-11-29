@@ -27,6 +27,43 @@ Na área livre ou na vista em páginas, **Alt+Enter** insere uma equação. Digi
 
 Use `:=` para atribuir e `==` ou um `=` entre operandos para comparar. A notação visual apresenta a comparação com `=`. A igualdade usa a comparação numérica de math.js e requer dimensões compatíveis. [Operadores booleanos no Mathcad](https://support.ptc.com/help/mathcad/r12.0/en/PTC_Mathcad_Help/about_boolean_operators.html)
 
+## Definir variáveis e funções globais
+
+Use `g ::= 4` ou `f(x) ::= g*x` na entrada linear. Na notação visual, abra **Escopo global** e use **Definir global (≡)**. O mesmo menu sugere as globais disponíveis na posição da fórmula.
+
+O motor calcula primeiro as globais na ordem da folha, de cima para baixo e da esquerda para a direita quando estão na mesma altura. Uma global usa constantes, unidades e globais anteriores. O restante da folha vem depois e pode ler as globais de qualquer posição. Uma definição ordinária com `:=` substitui o nome a partir de sua posição. Uma função global, porém, continua usando as origens capturadas quando foi definida.
+
+Por exemplo, coloque `g` no topo, `g := 10` no meio, outro `g` logo abaixo e `g ::= 4` no final. Os dois resultados são **4** e **10**, respectivamente. Se houver mais de uma global com o mesmo nome, vale a primeira na ordem da folha. O diagnóstico na duplicata aponta para ela.
+
+O inspetor distingue **Variável global** e **Função global** e permite navegar até as origens. Se `f(x) ::= a*x` estiver antes de `a ::= 2` na parte global, a referência a `a` é antecipada. Se `a` também passar a chamar `f`, o rastreamento mostra a dependência circular. Uma referência em um ramo que não é avaliado não impede as outras chamadas da função.
+
+## Condições e funções por trechos
+
+Escreva `f(x) := casos{x <= 3; 2*x; 6}` para obter `2*x` até 3, inclusive, e 6 acima do limite. Cada par contém uma condição seguida do valor de seu trecho. O último valor é a alternativa obrigatória. O motor testa as condições em ordem e avalia apenas o valor selecionado. Para acrescentar outra condição, insira outro par antes do último valor.
+
+As comparações `==`, `!=`, `<`, `<=`, `>` e `>=` devolvem 1 ou 0. As duas grandezas comparadas devem ter a mesma dimensão. Em um limite, `<=` e `>=` incluem a igualdade, com a tolerância numérica de math.js. Use `&&` para E, `||` para OU e `not` para negar. A ordem de precedência passa por potências, operadores prefixos, produtos, somas, comparações, E e OU. Para negar a comparação inteira, escreva `not (x > 0)`. Zero é falso e valores adimensionais diferentes de zero são verdadeiros.
+
+O lado direito de E só é avaliado quando o esquerdo é verdadeiro. O lado direito de OU só é avaliado quando o esquerdo é falso. Assim, `casos{x != 0 && 1/x > 0; 7; 9}` vale 9 em zero.
+
+No editor visual, abra **Condições e trechos** e insira um modelo com chave. Preencha o valor à esquerda e a condição à direita. A linha final tem o valor de **senão**. Ao avaliar uma função, a folha mostra o trecho usado. No gráfico XY, passe o ponteiro sobre a curva ou focalize o gráfico e use as setas para consultar o ramo da amostra.
+
+## Encontrar uma raiz em um intervalo
+
+Defina uma função contínua de um único parâmetro na folha e informe seu nome, sem os parênteses. Na notação visual, abra **Raiz em intervalo** e use **Inserir busca de raiz**.
+
+| Equações em ordem de cálculo | Resultado |
+|---|---|
+| `f(x) := x^2 - 2` e `r := raiz(f; 1; 2; 1e-10; 100)` | `r` vale aproximadamente **1,41421356**. |
+| `g(x) := x - 2 m` e `d := raiz(g; 1 m; 3 m; 0,001 mm; 100)` | `d` vale **2 m** e o resíduo é **0 m**. |
+
+O primeiro extremo deve ser menor que o segundo. Os extremos e a tolerância positiva devem ter unidades compatíveis. Para um domínio de temperatura, informe a tolerância como uma variação (`Δ°C`, `Δ°F` ou `ΔK`), e use uma diferença de temperatura como resíduo. O limite aceita de 1 a 1024 iterações.
+
+A **bisseção** verifica os extremos antes de iterar. Um resíduo igual a zero em um deles encerra a busca imediatamente. Caso contrário, os resíduos dos extremos precisam ter sinais opostos. A cada passo, o método avalia o ponto médio e conserva o subintervalo com a mudança de sinal. Ele para quando encontra um resíduo numericamente igual a zero ou quando a maior distância da estimativa aos extremos do subintervalo atual não supera a tolerância em `x`. As iterações contam os passos após as duas avaliações iniciais.
+
+Selecione a equação para ver no inspetor o estado, a estimativa, o erro estimado em `x`, o resíduo `f(x)`, a tolerância em `x` e as iterações. Erro estimado e tolerância usam a escala do primeiro extremo. O resíduo usa a unidade da primeira avaliação de `f`. O resumo da solução também acompanha a folha na impressão.
+
+Se o limite de iterações ou a precisão numérica impedirem a convergência, a estimativa fica visível no inspetor como **não confirmada** e não é usada nas contas seguintes. Quando os extremos têm o mesmo sinal, o diagnóstico mostra os dois resíduos. Isso pode acontecer mesmo com uma raiz no intervalo. Por exemplo, `(x - 2)^2` vale 1 nos dois extremos de `[1, 3]`. O método pressupõe continuidade e não a verifica automaticamente. Um intervalo estreito não implica, por si só, um resíduo pequeno.
+
 ## Agrupamento, nomes e unidades
 
 | Escrita | Interpretação |
@@ -34,7 +71,7 @@ Use `:=` para atribuir e `==` ou um `=` entre operandos para comparar. A notaç�
 | `(-2)^2` e `-(2^2)` | A potência tem prioridade sobre o sinal unário. Os resultados são **4** e **−4**. |
 | `2^3^2` e `(2^3)^2` | Potências se associam à direita. Os resultados são **512** e **64**. |
 | `48/4/3` e `1/(2/(3+1))` | Divisões explícitas seguidas se associam à esquerda. O segundo exemplo forma uma fração aninhada. |
-| `2 + 3*4` | Produtos e divisões explícitos precedem somas e subtrações. A igualdade tem a menor precedência. |
+| `2 + 3*4` | Produtos e divisões explícitos precedem somas e subtrações, que por sua vez precedem as comparações. |
 | `2*x`, `2 x`, `2(x+1)` | São produtos. `qL` é um nome único. `f(x)` é uma chamada de função. |
 | `a/(b*c)` e `(a/b)*c` | Use parênteses para escolher o denominador quando combinar divisão e justaposição. A multiplicação implícita segue a precedência de math.js. |
 | `α` e `alpha`, `ω_d` e `omega_d` | Cada par identifica o mesmo nome. Maiúsculas e minúsculas distinguem nomes. |
@@ -44,6 +81,40 @@ Use `:=` para atribuir e `==` ou um `=` entre operandos para comparar. A notaç�
 | `sqrt(9/16)`, `abs(-5)`, `1,25e-9` | A raiz quadrada aparece como radical. A entrada aceita notação científica e conserva os algarismos da constante ao alternar entre os modos. |
 
 O inspetor permite escolher **Multiplicação na folha → Com ponto** ou **Sem sinal** por equação. Na impressão vale a mesma escolha. O editor usa o ponto entre fatores para tornar a expressão editável inequívoca. A escolha de apresentação e a precisão do resultado preservam a árvore e o valor usado nas contas seguintes.
+
+## Vetores e índices
+
+| Escrita | Efeito na folha |
+|---|---|
+| `v := [2 mm; 4 mm; 6 mm]` | Define um vetor. Separe os elementos com ponto e vírgula e use unidades compatíveis entre eles. |
+| `v[1]` | Na base 1, lê o primeiro elemento, **2 mm**. A expressão dentro dos colchetes deve resultar em um inteiro adimensional. |
+| `v_1 := 70` | Define um nome com subscrito literal. A expressão `v_1` continua valendo **70** independentemente de `v[1]`. |
+| `v * [1; 2; 3]` | Calcula o produto escalar de vetores com o mesmo comprimento e retorna **28 mm**. A escrita `v · [1; 2; 3]` tem o mesmo efeito. |
+
+No editor, abra **Vetores e índices** para consultar a base da memória. Em modo visual, use **Inserir vetor** para preencher as duas posições iniciais. Para acrescentar componentes, digite um ponto e vírgula dentro dos colchetes. Posicione o cursor após o nome do vetor e use **Inserir índice** para preencher o índice de acesso.
+
+Com nenhuma região selecionada, abra o **Inspetor** e escolha **Base dos índices**. Arquivos novos e antigos sem a configuração usam base 1. Na base 0, `v[0]` lê o primeiro elemento. A opção acompanha o arquivo salvo e recalcula as expressões que usam índices.
+
+Quando o fator à direita é exibido como um vetor entre colchetes, o produto mantém o ponto mesmo com a opção **Sem sinal**. Assim, o produto não se confunde com um acesso por índice.
+
+## Editar matrizes e operar com linhas e colunas
+
+Na entrada linear, escreva `A := [[1; 2; 3]; [4; 5; 6]]`. Cada par interno de colchetes é uma linha. Use ponto e vírgula para separar células e linhas, inclusive quando uma célula tem vírgula decimal, como em `[[1,25; 2]; [3; 4]]`. Uma matriz de uma única linha conserva os colchetes duplos, diferentemente de um vetor.
+
+| Escrita em uma memória de base 1 | Efeito |
+|---|---|
+| `A[2; 1]` | Lê a célula da segunda linha e primeira coluna, que vale **4**. |
+| `transposta(A)` | Troca linhas por colunas e devolve uma matriz **3 × 2**. |
+| `linha(A; 1)` | Extrai `[[1; 2; 3]]` como matriz **1 × 3**. |
+| `coluna(A; 2)` | Extrai `[[2]; [5]]` como matriz **2 × 1**. |
+| `A * transposta(A)` | Calcula o produto matricial, que tem dimensão **2 × 2** neste exemplo. |
+| `[u; v] := coluna(A; 2)` | Define `u = 2` e `v = 5` na mesma operação. |
+
+O editor abre uma matriz literal em uma grade de células. Em uma equação nova, abra **Matrizes → Abrir editor de células** para começar com uma grade 2 × 2. As setas para cima e para baixo percorrem a coluna. As laterais mudam de célula ao chegar ao início ou fim do texto. **Tab** percorre as células, **Ctrl/⌘+Enter** aplica a região e **Ctrl/⌘+Z** desfaz uma edição dentro da grade. Os comandos de inserção e exclusão usam a linha ou coluna da célula selecionada. Os cabeçalhos seguem a base 0 ou 1 da memória.
+
+Cada matriz precisa ser retangular, ter células preenchidas e usar grandezas da mesma dimensão. Por exemplo, `1 kN` e `2000 N` são compatíveis. Use zero com a mesma unidade das outras células quando a matriz tiver unidade. As duas matrizes de um produto podem ter unidades diferentes, e o resultado conserva a unidade composta. O número de colunas da primeira deve ser igual ao número de linhas da segunda.
+
+A atribuição conjunta com `:=` aceita um vetor, uma linha ou uma coluna com exatamente a quantidade de nomes distintos à esquerda. Os valores são lidos na ordem dos elementos e só são publicados depois da validação. Se a forma for incompatível, as definições anteriores não são modificadas.
 
 ## Consultar e escolher o papel de um símbolo
 

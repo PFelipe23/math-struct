@@ -208,3 +208,24 @@ test("rascunhos linear e visual sobrevivem à reabertura e podem ser concluídos
   expect(corrected.sourceFormat).toBeUndefined();
   expect(corrected.syntax.expression.op).toBe("/");
 });
+
+test("mantém o rótulo térmico ao mudar a escala de saída e reabrir a memória", async ({
+  page,
+}) => {
+  await select(page, "temperatura-fahrenheit");
+  const card = page.locator(".inspector .result-card");
+  await expect(card).toContainText("Temperatura absoluta");
+  await page.getByLabel("Unidade de saída").fill("K");
+  await expect(card.locator("strong")).toHaveText("273,15 K");
+  await select(page, "variacao-fahrenheit");
+  await expect(card).toContainText("Variação de temperatura");
+  await page.getByLabel("Unidade de saída").fill("K");
+  await expect(card.locator("strong")).toHaveText("10 ΔK");
+  await load(page, await save(page));
+  await select(page, "temperatura-fahrenheit");
+  await expect(card).toContainText("Temperatura absoluta");
+  await expect(card.locator("strong")).toHaveText("273,15 K");
+  await select(page, "variacao-fahrenheit");
+  await expect(card).toContainText("Variação de temperatura");
+  await expect(card.locator("strong")).toHaveText("10 ΔK");
+});

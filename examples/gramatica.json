@@ -57,5 +57,10 @@
   {"id":"unidade-posfixa","source":"2 m","value":2,"unit":"m"},
   {"id":"lambda","source":"λ := 5","value":5},
   {"id":"lambda-mu","source":"mu := 2*λ","value":10},
-  {"id":"subscrito-composto","source":"N_sd_max := 2 * M_max","value":12}
+  {"id":"subscrito-composto","source":"N_sd_max := 2 * M_max","value":12},
+  {"id":"temperatura-celsius","source":"T_ref := 0 °C","outputUnit":"K","value":273.15,"unit":"K"},
+  {"id":"temperatura-fahrenheit","source":"32 °F","outputUnit":"°C","value":0,"unit":"°C"},
+  {"id":"variacao-fahrenheit","source":"dT := 18 Δ°F","outputUnit":"Δ°C","value":10,"unit":"Δ°C"},
+  {"id":"diferenca-termica","source":"30 °C - 20 °C","outputUnit":"K","value":10,"unit":"ΔK"},
+  {"id":"incremento-termico","source":"20 °C + dT","value":30,"unit":"°C"}
 ]

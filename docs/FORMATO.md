@@ -9,10 +9,12 @@ O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2.
 | `format`, `version` | Identificador `openstruct.mathstruct` e inteiro `2` |
 | `documentId` | Identifica a memória de origem de uma seleção. Arquivos antigos recebem um ID na abertura, registrado ao salvar. **Salvar como** cria uma memória com ID próprio |
 | `title` | Nome da memória, usado no arquivo sugerido e no rodapé |
+| `indexBase` | Origem dos índices da memória. Aceita os inteiros `0` e `1`. Arquivos sem o campo usam `1` |
 | `blocks` | Lista única de regiões do documento |
 | `block.id`, `kind`, `label` | Identidade estável, tipo e descrição da região |
 | `block.x`, `block.y`, `block.w` | Coordenadas do canto superior esquerdo e largura em pixels lógicos. A origem `(0, 0)` corresponde ao início da área de conteúdo da primeira folha |
 | `print.paper`, `print.orientation` | `A4`, `A3` ou `Letter` (Carta); `portrait` ou `landscape` |
+| `print.report` | Identificação opcional com obra (`project`), autor, revisão, rodapé, texto de abertura (`firstHeading`), opções `firstDifferent`, `fileName`, `numbering` e imagem incorporada em `logo`. Os campos de texto aceitam até 180 caracteres. |
 | `print.margins` | Opcional: `top`, `right`, `bottom`, `left`, em pixels lógicos; padrão de 56 px em cada lado |
 | `print.breaks` | Inícios de página em ordem crescente, incluindo as páginas vazias |
 | `break.id`, `break.name`, `break.startY` | ID estável da página, título e coordenada vertical da quebra no documento |
@@ -27,11 +29,13 @@ O vínculo guarda o ID da equação de origem. Se a origem for removida, o vínc
 
 A **Área livre** exibe as regiões em suas coordenadas contínuas. Rolar, alternar a grade ou mostrar contornos são operações de visualização. Inserir ou mover uma região nessa vista conserva as quebras de impressão. **Limites** sobrepõe a área útil, as margens e as quebras a esse espaço. A vista **Páginas** e o PDF usam a mesma geometria do papel configurado para cada faixa. As regiões além do papel ficam acessíveis na Área livre e pelo navegador de regiões.
 
+A identificação é independente do padrão local do escritório. Todas as páginas reservam espaço para o cabeçalho mais alto, mesmo quando a imagem aparece apenas na primeira. O nome do arquivo mostra o nome de abertura ou salvamento, sem o caminho de diretórios.
+
 ## Geometria e quebras de impressão
 
 A descrição compartilhada fica em `src/core/paper.ts` e acompanha cada página de `projectPages`. Os tamanhos em px lógicos são A4: 794 × 1123; A3: 1123 × 1587; Carta: 816 × 1056. Paisagem troca largura e altura. A conversão das margens usa 96 px/pol (96/25,4 px/mm); os valores gravados conservam a precisão em px. Na ausência de `margins`, o leitor mantém o campo ausente e aplica o padrão, sem reescrever os arquivos antigos.
 
-O conteúdo começa em `(left, top + 79)` no papel. Sua largura é `largura − left − right` e sua altura é `altura − top − 79 − bottom − 30`. Os 79/30 px reservam o cabeçalho/rodapé existentes. Margens devem ser finitas e não negativas, deixando ao menos 90 px em cada dimensão do conteúdo. O tamanho físico e a orientação também alimentam `@page` na impressão.
+Sem identificação personalizada, o conteúdo começa em `(left, top + 79)` no papel. Sua largura é `largura − left − right` e sua altura é `altura − top − 79 − bottom − 30`. Os 79/30 px reservam o cabeçalho/rodapé existentes. Margens devem ser finitas e não negativas, deixando ao menos 90 px em cada dimensão do conteúdo. O tamanho físico e a orientação também alimentam `@page` na impressão.
 
 Inserir, mover e remover quebras altera somente `print.breaks`, mantendo a lista de regiões intacta, inclusive IDs e vínculos. A origem permanece zero; as demais coordenadas são positivas, distintas e ordenadas. Uma quebra movida pode cruzar outras quebras: seu ID e título a acompanham. Cada gesto gera uma edição do histórico; Esc durante o arraste cancela sem editar. A faixa atribuída a uma página termina na próxima quebra; a projeção da área útil respeita o menor valor entre essa faixa e a altura disponível no papel. Na exportação, cada faixa pode gerar várias linhas e colunas de folhas físicas. A área delimitada, a escala e a seleção de páginas valem para a sessão do documento e não alteram o arquivo.
 
@@ -57,7 +61,15 @@ Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar co
 
 A expressão `source` é a origem editável. Ao salvar uma equação reconhecida, o escritor também inclui `syntax`, com `name`, `parameters` e `expression`. Os nós da expressão representam número (`n`), nome (`symbol`), unidade explícita (`unit`), operação (`op` e `args`) ou chamada (`call` e `args`). Uma região em edição pode ter uma expressão incompleta. O leitor reconstrói a árvore a partir de `source`.
 
-Um `=` final acrescenta `evaluate: true` em `syntax`. Uma comparação usa o nó de operação `==`. A atribuição continua identificada por `name` e `parameters`. A apresentação do produto é `dot` por padrão ou `juxtaposed` para omitir o ponto.
+Um `=` final acrescenta `evaluate: true` em `syntax`. A igualdade usa o nó de operação `==`. A atribuição continua identificada por `name` e `parameters`. A apresentação do produto é `dot` por padrão ou `juxtaposed` para omitir o ponto.
+
+Uma definição global é identificada por `::=`, `≡` ou `≔` em `source` e recebe `"scope": "global"` em `syntax`. Definições ordinárias continuam sem esse campo. A ordem e as origens são recalculadas ao abrir o documento, sem alterar a versão do formato.
+
+Uma expressão por trechos usa o nó `{ "cases": [...], "otherwise": ... }` em `syntax.expression`. Cada item de `cases` tem `condition` e `value`, na ordem de avaliação. Os operadores de comparação e os predicados compostos usam `op` e `args`. O ramo escolhido é calculado ao abrir a memória.
+
+Em `syntax.expression`, um vetor usa o nó `{ "vector": [...] }` com os elementos na ordem da fonte. Um acesso usa `{ "collection": ..., "index": ... }`. O índice é avaliado no contexto da memória, conforme `indexBase`. Uma referência a um nome literal como `v_1` continua usando `{ "symbol": "v_1" }`.
+
+Uma matriz usa `{ "matrix": [[...], [...]] }` em `syntax.expression`, com um vetor de células por linha. Um acesso `A[i; j]` grava `i` em `index` e `j` em `column`. Ambos seguem `indexBase`. A atribuição conjunta grava os nomes em `syntax.targets`, em ordem, com `syntax.name` nulo. As células e a atribuição continuam editáveis em `source`.
 
 Um rascunho linear incompleto guarda a fonte original. Um rascunho visual guarda o LaTeX do MathLive em `source` e traz `sourceFormat: "latex"`. Ambos podem ser reabertos no editor. A árvore é publicada quando a fórmula tem representação. [Gramática da folha](GRAMATICA.md)
 

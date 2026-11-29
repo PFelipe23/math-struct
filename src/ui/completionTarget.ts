@@ -50,10 +50,8 @@ export function visualTarget(field: MathfieldElement): CompletionTarget | null {
   if (field.selection.ranges.length !== 1) return null;
   const [start, end] = field.selection.ranges[0];
   const leftOfCaret = field.getValue(0, start);
-  if (
-    /\\coloneqq?\b|:=/.test(field.getValue()) &&
-    !/\\coloneqq?\b|:=/.test(leftOfCaret)
-  )
+  const assignment = /\\(?:coloneqq?|equiv)\b|::?=|[≔≡]/;
+  if (assignment.test(field.getValue()) && !assignment.test(leftOfCaret))
     return null;
   if (start !== end)
     return {

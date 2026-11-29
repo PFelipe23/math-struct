@@ -16,7 +16,7 @@ export interface PrintTile extends PrintRect {
   name: string;
   ids: string[];
 }
-function overlaps(a: PrintRect, b: PrintRect) {
+export function overlaps(a: PrintRect, b: PrintRect) {
   return (
     a.x < b.x + b.width &&
     b.x < a.x + a.width &&
@@ -31,6 +31,7 @@ export function planPrint(
   paper: PaperGeometry,
   area: PrintRect | null,
   fitWidth: boolean,
+  equations: ReadonlySet<string> = new Set(),
 ) {
   const tiles: PrintTile[] = [];
   const rect = area ?? {
@@ -47,8 +48,8 @@ export function planPrint(
   const visible = boxes.filter((b) => overlaps(b, rect));
   const excluded = boxes.length - visible.length;
   const divided = new Set<string>();
-  function result(error = "") {
-    return { tiles, scale, excluded, divided: divided.size, error };
+  function result(error = "", empty = false) {
+    return { tiles, scale, excluded, divided: divided.size, error, empty };
   }
   if (
     ![
@@ -68,16 +69,42 @@ export function planPrint(
   )
     return result("Informe uma área válida em pixels da folha.");
   if (!visible.length)
-    return result("Área vazia: nenhuma região para imprimir.");
+    return result("Área vazia: nenhuma região para imprimir.", true);
   const w = paper.bodyWidth / scale,
     h = paper.bodyHeight / scale;
   const cols = fitWidth ? 1 : Math.ceil(rect.width / w);
+  const groups = visible.filter(
+    (b) =>
+      equations.has(b.id) &&
+      b.height <= h &&
+      b.y >= rect.y &&
+      b.y + b.height <= rect.y + rect.height,
+  );
+  // End the row before a crossing formula. All columns share the same cut, so
+  // relative positions, calculation order and the user's document stay intact.
+  function safeEnd(start: number, limit: number) {
+    let end = limit;
+    while (end > start) {
+      const crossing = groups.filter((b) => b.y < end && b.y + b.height > end);
+      if (!crossing.length) return end;
+      const previous = Math.min(...crossing.map((b) => b.y));
+      if (previous <= start) return limit;
+      end = previous;
+    }
+    return limit;
+  }
+  const bands = breaks.map((b) => ({ ...b }));
+  for (let i = 1; i < bands.length; i++) {
+    const band = bands[i];
+    if (band.startY > rect.y && band.startY < rect.y + rect.height)
+      band.startY = safeEnd(Math.max(rect.y, bands[i - 1].startY), band.startY);
+  }
   let row = 0;
-  for (const [i, band] of breaks.entries()) {
+  for (const [i, band] of bands.entries()) {
     const top = Math.max(rect.y, band.startY);
     const bottom = Math.min(
       rect.y + rect.height,
-      breaks[i + 1]?.startY ?? Infinity,
+      bands[i + 1]?.startY ?? Infinity,
     );
     if (bottom <= top) continue;
     const bandBoxes = visible.filter(
@@ -89,22 +116,22 @@ export function planPrint(
           bottom,
           Math.max(top + 1, ...bandBoxes.map((b) => b.y + b.height)),
         );
-    const rows = Math.ceil((end - top) / h);
-    if (tiles.length + rows * cols > 256) {
-      tiles.length = 0;
-      return result(
-        "O plano ultrapassa 256 páginas. Delimite a área ou ajuste à largura.",
-      );
-    }
-    for (let j = 0; j < rows; j++, row++)
+    for (let y = top; y < end; row++) {
+      if (tiles.length + cols > 256) {
+        tiles.length = 0;
+        return result(
+          "O plano ultrapassa 256 páginas. Delimite a área ou ajuste à largura.",
+        );
+      }
+      const limit = Math.min(y + h, end);
+      const next = limit < end ? safeEnd(y, limit) : limit;
       for (let k = 0; k < cols; k++) {
-        const x = rect.x + k * w,
-          y = top + j * h;
+        const x = rect.x + k * w;
         const tile = {
           x,
           y,
           width: Math.min(w, rect.x + rect.width - x),
-          height: Math.min(h, end - y),
+          height: next - y,
           row: row + 1,
           column: k + 1,
           name: band.name,
@@ -123,6 +150,8 @@ export function planPrint(
           }
         tiles.push(tile);
       }
+      y = next;
+    }
   }
   return result();
 }

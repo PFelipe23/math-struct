@@ -1,3 +1,5 @@
+import { thermalNotation } from "./temperature";
+import { matrixLine, matrixShape } from "./matrix";
 import {
   canonicalLinear,
   greekNames,
@@ -13,11 +15,26 @@ const words = new Map(
     div: "/",
     coloneq: ":=",
     coloneqq: ":=",
+    equiv: "::=",
     colon: ":",
     lparen: "(",
     rparen: ")",
     lbrack: "[",
     rbrack: "]",
+    le: "<=",
+    leq: "<=",
+    ge: ">=",
+    geq: ">=",
+    ne: "!=",
+    neq: "!=",
+    lt: "<",
+    gt: ">",
+    land: " && ",
+    wedge: " && ",
+    lor: " || ",
+    vee: " || ",
+    neg: " not ",
+    lnot: " not ",
     sin: "sin",
     cos: "cos",
     tan: "tan",
@@ -47,11 +64,59 @@ const styledNames = new Set([
 ]);
 export function fromLatex(latex: string, semantic = false): string {
   const s = latex
+    .replace(/\^\s*\{?\\circ\s*\}?|\\degree\b\s*/g, "°")
     .replace(/\\(?:left|right|mleft|mright)\b/g, "")
-    .replace(/\\(?:,|;|:|!|quad\b|qquad\b| )|~/g, " ")
+    .replace(/\\\\|\\(?:,|;|:|!|quad\b|qquad\b| )|~/g, (token) =>
+      token === "\\\\" ? token : " ",
+    )
     .replaceAll("{,}", ",");
   let i = 0;
   let role: string | undefined;
+  const rowEnd = "\\\\";
+  const casesEnd = "\\end{cases}";
+  function readCases(depth: number): string {
+    const parts = [];
+    while (i < s.length) {
+      const value = read(false, depth + 1, casesEnd).trim();
+      if (s[i++] !== "&" || !value)
+        throw new Error("Preencha o valor e a condição de cada trecho.");
+      const test = read(false, depth + 1, casesEnd).trim();
+      if (test === "senão" && parts.length && s.startsWith(casesEnd, i)) {
+        i += casesEnd.length;
+        return "casos{" + [...parts, value].join("; ") + "}";
+      }
+      const condition = test.replace(/^se\s+/, "");
+      if (!condition || test === "senão" || !s.startsWith(rowEnd, i))
+        throw new Error("Informe a condição de cada trecho e use senão na última linha.");
+      parts.push(condition, value);
+      i += rowEnd.length;
+    }
+    throw new Error("Informe uma alternativa final para a função por trechos.");
+  }
+  function readMatrix(depth: number, environment: string): string {
+    const end = "\\end{" + environment + "}";
+    const rows: string[][] = [];
+    let row: string[] = [];
+    while (i < s.length) {
+      const cell = read(false, depth + 1, end).trim();
+      if (!cell) throw new Error("Preencha a célula vazia da matriz.");
+      row.push(cell);
+      if (s[i] === "&") {
+        i++;
+        continue;
+      }
+      rows.push(row);
+      if (s.startsWith(end, i)) {
+        i += end.length;
+        matrixShape(rows);
+        return matrixLine(rows);
+      }
+      if (!s.startsWith(rowEnd, i)) break;
+      i += rowEnd.length;
+      row = [];
+    }
+    throw new Error("Matriz incompleta.");
+  }
   function group(depth: number): string {
     while (s[i] === " ") i++;
     if (i >= s.length || s[i] === "}") throw new Error("Expressão incompleta.");
@@ -90,13 +155,20 @@ export function fromLatex(latex: string, semantic = false): string {
     }
     if (cmd === "placeholder")
       throw new Error("Preencha o espaço vazio da fórmula.");
+    if (cmd === "begin") {
+      const environment = group(depth);
+      if (environment === "cases") return " " + readCases(depth);
+      if (["matrix", "bmatrix", "pmatrix"].includes(environment))
+        return (adjacent ? " * " : "") + readMatrix(depth, environment);
+      throw new Error("Ambiente LaTeX ainda não suportado: " + environment + ".");
+    }
     if (cmd === "htmlData") {
       const attribute = group(depth);
       const match = /^ms-role=(auto|variable|unit|constant)$/.exec(attribute);
       if (!match) throw new Error("Marcação de símbolo desconhecida.");
       const previousRole = role;
       role = match[1];
-      const name = group(depth).trim();
+      const name = thermalNotation(group(depth).trim());
       role = previousRole;
       if (!identifier.test(name))
         throw new Error("A marcação de papel deve conter um único nome.");
@@ -160,8 +232,13 @@ export function fromLatex(latex: string, semantic = false): string {
     }
     if (styledNames.has(cmd)) {
       const name = group(depth);
-      if (!semantic && !role && cmd === "mathrm" && isUnitName(name))
-        return " @" + name;
+      if (
+        !semantic &&
+        !role &&
+        cmd === "mathrm" &&
+        isUnitName(thermalNotation(name))
+      )
+        return " @" + thermalNotation(name);
       return name;
     }
     if (greekNames.has(cmd)) return (adjacent ? " " : "") + cmd;
@@ -169,9 +246,11 @@ export function fromLatex(latex: string, semantic = false): string {
     if (word !== undefined) return word;
     throw new Error("Comando LaTeX ainda não suportado: \\" + cmd + ".");
   }
-  function read(braced: boolean, depth: number): string {
+  function read(braced: boolean, depth: number, cellEnd?: string): string {
     let out = "";
     while (i < s.length) {
+      if (cellEnd && (s[i] === "&" || s.startsWith(rowEnd, i) || s.startsWith(cellEnd, i)))
+        return out;
       const c = s[i++];
       if (c === "}") {
         if (!braced) throw new Error("Chaves desequilibradas.");
@@ -185,7 +264,7 @@ export function fromLatex(latex: string, semantic = false): string {
   const linear = read(false, 0)
     .trim()
     .replace(/\s*_\s*/g, "_")
-    .replace(/\s*:\s*=\s*/g, " := ")
+    .replace(/\s*(::?)\s*=\s*/g, " $1= ")
     .replace(/(?<![:<>=!])=(?!=|$)/g, " == ")
     .replace(/\s+/g, " ")
     .trim();

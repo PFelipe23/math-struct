@@ -1,4 +1,4 @@
-import { equationDeclaration, type Result } from "./engine";
+import { definitionHeader, type Result } from "./engine";
 import { ordered, type Worksheet } from "./model";
 import { functionSignature, nativeFunctions } from "./nativeFunctions";
 import { canonicalNames, constants, prettyName, unitsByName } from "./syntax";
@@ -52,31 +52,66 @@ export function definitionsAt(
   results: ReadonlyMap<string, Result>,
 ) {
   const visible = new Map<string, Suggestion>();
+  const prior = new Map<string, Suggestion>();
+  const current = doc.blocks.find((block) => block.id === regionId);
+  let currentGlobal = false;
+  try {
+    currentGlobal =
+      current?.kind === "equation" && definitionHeader(current).global;
+  } catch {
+    /* Editing a partial header. */
+  }
+  let before = true;
   for (const block of ordered(doc.blocks)) {
-    if (block.id === regionId) break;
+    if (block.id === regionId) {
+      before = false;
+      continue;
+    }
     if (block.kind !== "equation") continue;
     let declaration;
     try {
-      declaration = equationDeclaration(block);
+      declaration = definitionHeader(block);
     } catch {
       continue;
     }
-    if (!declaration?.name) continue;
-    const { name, params } = declaration;
-    const result = results.get(block.id);
-    if (!result || result.error) {
-      visible.delete(name);
+    const { name, params, global, targets } = declaration;
+    if (
+      (!name && !targets) ||
+      (!global && (!before || currentGlobal)) ||
+      (global && currentGlobal && !before)
+    )
       continue;
+    const result = results.get(block.id);
+    const into = global ? visible : prior;
+    for (const symbol of targets ?? [name]) {
+      if (global && into.has(symbol)) continue;
+      if (!result || result.error) {
+        if (!targets)
+          into.set(symbol, {
+            name: symbol,
+            kind: "variable",
+            definitionId: block.id,
+            detail: "",
+          });
+        continue;
+      }
+      const value = params
+        ? `${symbol}(${params.join("; ")})`
+        : targets
+          ? undefined
+          : result.display;
+      into.set(symbol, {
+        name: symbol,
+        kind: params ? "function" : "variable",
+        detail: [block.label, value].filter(Boolean).join(" · "),
+        parameters: params ?? undefined,
+        definitionId: block.id,
+      });
     }
-    const value = params ? `${name}(${params.join("; ")})` : result.display;
-    visible.set(name, {
-      name,
-      kind: params ? "function" : "variable",
-      detail: [block.label, value].filter(Boolean).join(" · "),
-      parameters: params ?? undefined,
-      definitionId: block.id,
-    });
   }
+  for (const [name, value] of prior) visible.set(name, value);
+  for (const [name, value] of visible)
+    if (results.get(value.definitionId!)?.error) visible.delete(name);
   return visible;
 }
 
