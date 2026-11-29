@@ -136,6 +136,16 @@ export const nativeFunctions = new Map<string, FunctionHelp>([
     },
   ],
   [
+    "interpolar",
+    {
+      description: "Interpolar uma curva por trechos lineares",
+      parameters: ["abscissas", "ordenadas", "consulta"],
+      domain:
+        "Use dois vetores ou colunas com pelo menos dois pares. As abscissas devem crescer estritamente e a consulta deve ter a mesma dimensão. O primeiro e o último ponto pertencem ao domínio.",
+      example: "interpolar([0 mm; 2 mm; 4 mm]; [0 kN; 10 kN; 30 kN]; 3 mm)",
+    },
+  ],
+  [
     "transposta",
     {
       description: "Transposta de matriz",

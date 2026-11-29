@@ -165,6 +165,20 @@ Use **Tab**, **Enter** e as setas para percorrer as células. **Shift** com as s
 
 No inspetor, escolha **Origem dos dados → Resultado de equação** e vincule uma equação. **Ver resultados** mostra os valores calculados em uma grade de leitura. Use as setas ao lado da contagem de linhas para percorrer a tabela. **Selecionar toda a tabela** inclui as linhas fora da janela na cópia. A folha e a prévia de impressão mostram até as quatro primeiras linhas e indicam a contagem total. Cada tabela de entrada admite até 1.000 linhas e 20 colunas.
 
+### Interpolar uma curva tabulada
+
+Use `interpolar(X; Y; x)` para obter a ordenada correspondente à consulta `x`. Informe pelo menos dois pares em vetores ou matrizes de uma coluna. Os comprimentos devem ser iguais e as abscissas devem crescer estritamente. As unidades podem variar de escala dentro de cada coleção, como `mm` e `cm`, desde que tenham a mesma dimensão. A consulta precisa ter a dimensão de `X`. O resultado usa a unidade da primeira ordenada, a menos que a região especifique uma unidade de saída.
+
+```text
+X := [0 mm; 2 mm; 4 mm]
+Y := [0 kN; 10 kN; 30 kN]
+interpolar(X; Y; 3 mm)
+```
+
+Entre dois pontos, a função calcula a fração percorrida na abscissa e aplica a mesma fração ao segmento entre as ordenadas. Tanto `3 mm` quanto `0,3 cm` retornam **20 kN**. O domínio inclui os dois extremos. Consultar `4 mm` retorna **30 kN**. Nos extremos, o motor admite pequenas diferenças de arredondamento na conversão de unidades. Uma consulta fora do domínio gera um diagnóstico com os limites.
+
+Para manter o vínculo com medições, use as referências copiadas da tabela, como `interpolar(dados(colX); dados(colForca); 3 mm)`. Alterar a última força de `30` para `34 kN` recalcula a consulta para **22 kN**. No editor, procure **interpolar** em **Sugestões** e pressione **F1** para consultar a assinatura e inserir o modelo ou o exemplo.
+
 ## Consultar e escolher o papel de um símbolo
 
 O inspetor lista **Símbolos da expressão**, com o papel de cada nome e acesso à definição efetivamente usada. Distingue variável, parâmetro local, função da memória, função nativa, unidade, constante e nome ainda indisponível. Uma função conserva as origens capturadas no ponto de sua definição; se duas versões de um nome participam do resultado, ambas aparecem na consulta.

@@ -62,6 +62,7 @@ function patternsFor(extra?: ReadonlySet<string>) {
 }
 export const ROOT_FUNCTION = "raiz";
 export const LINEAR_FUNCTION = "resolverLinear";
+export const INTERPOLATION_FUNCTION = "interpolar";
 export const MATRIX_FUNCTIONS = ["transposta", "linha", "coluna"] as const;
 export const builtins = new Set(nativeFunctions.keys());
 export const constants = new Map([
