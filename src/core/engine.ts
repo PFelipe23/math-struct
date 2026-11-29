@@ -14,10 +14,11 @@ import {
   thermalValue,
   type Temperature,
 } from "./temperature";
-import type { Equation, IndexBase, Plot, Worksheet } from "./model";
+import type { Block, Equation, IndexBase, Plot, Worksheet } from "./model";
 import { DEFAULT_INDEX_BASE, ordered } from "./model";
 import { fromLatex } from "./latex";
 import { bisect, type RootReport } from "./root";
+import { circularDefinitions, type Declaration } from "./globalDeclarations";
 
 import {
   builtins,
@@ -83,9 +84,11 @@ export interface SymbolUse {
   role: SymbolRole;
   definitionId?: string;
   explicit?: boolean;
+  scope?: "global";
 }
 export interface Binding {
   id: string;
+  scope?: "global";
   pending?: boolean;
   value?: Value;
   fn?: { id: string; params: string[]; node: MathNode; scope: Scope };
@@ -110,6 +113,7 @@ export interface DiagnosticStep {
 interface EvaluationSite {
   regionId: string;
   root: MathNode;
+  globalOrigin?: { id: string; name: string };
   branches?: BranchChoice[];
   roots?: RootReport[];
 }
@@ -141,19 +145,37 @@ function atNode<T>(site: EvaluationSite, node: MathNode, evaluate: () => T): T {
   } catch (error) {
     if (error instanceof TracedError && error.step.regionId === site.regionId)
       throw error;
-    const cause =
-      error instanceof TracedError
-        ? error.step
-        : error instanceof InvalidBinding
-          ? error.causeStep
-          : undefined;
+    let cause: DiagnosticStep | undefined;
+    if (error instanceof TracedError) cause = error.step;
+    else if (error instanceof InvalidBinding) cause = error.causeStep;
+    else if (
+      error instanceof UnresolvedName &&
+      error.global &&
+      error.definitionId &&
+      error.definitionId !== site.regionId
+    ) {
+      cause = {
+        regionId: error.definitionId,
+        message: error.definitionId === site.globalOrigin?.id
+          ? "Definição global de " + error.symbol + " ainda em avaliação."
+          : "Definição global de " + error.symbol + " em posição posterior.",
+      };
+    }
+    const origin = site.globalOrigin;
+    // A runtime branch can close a cycle without invalidating other calls to its function.
+    let circular = origin && error instanceof UnresolvedName &&
+      error.global && error.definitionId === origin.id;
+    for (let step = cause; origin && step && !circular; step = step.cause)
+      circular = step.regionId === origin.id;
     const call = typeof node.fn === "object" ? node.fn.name : undefined;
     const argument = call && builtins.has(call) && node.args?.length === 1;
     const focus = argument ? node.args![0] : node;
     throw new TracedError(
       {
         regionId: site.regionId,
-        message: message(error),
+        message: circular && origin
+          ? "Dependência circular durante a avaliação da global " + origin.name + "."
+          : message(error),
         cause,
         formula: tex(site.root, undefined, false, 0, "dot", false, false, {
           node: focus,
@@ -173,6 +195,7 @@ function atNode<T>(site: EvaluationSite, node: MathNode, evaluate: () => T): T {
 }
 export interface Result extends DefinitionReferences {
   name?: string;
+  scope?: "global";
   evaluate?: boolean;
   latex: string;
   printTerms?: string[];
@@ -470,8 +493,13 @@ class UnresolvedName extends Error {
   constructor(
     readonly symbol: string,
     readonly definitionId?: string,
+    readonly global = false,
   ) {
-    super(`${symbol} ainda não foi definido nesta posição da folha.`);
+    super(
+      global
+        ? `Referência antecipada à definição global de ${symbol}.`
+        : `${symbol} ainda não foi definido nesta posição da folha.`,
+    );
   }
 }
 function recordDefinition(
@@ -510,14 +538,16 @@ function symbol(name: string, scope: Scope, refs: DefinitionReferences): Value {
         role: "unresolved",
         definitionId: binding.id,
         explicit,
+        ...(binding.scope ? { scope: binding.scope } : {}),
       });
-      throw new UnresolvedName(name, binding.id);
+      throw new UnresolvedName(name, binding.id, binding.scope === "global");
     }
     recordSymbol(refs, {
       name,
       role: binding.id ? "variable" : "parameter",
       ...(binding.id ? { definitionId: binding.id } : {}),
       explicit,
+      ...(binding.scope ? { scope: binding.scope } : {}),
     });
     recordDefinition(refs, name, binding.id);
     if (binding.error)
@@ -550,8 +580,10 @@ function resolveFunction(
     name,
     role: !binding || binding.pending ? "unresolved" : "function",
     ...(binding?.id ? { definitionId: binding.id } : {}),
+    ...(binding?.scope ? { scope: binding.scope } : {}),
   });
-  if (!binding || binding.pending) throw new UnresolvedName(name, binding?.id);
+  if (!binding || binding.pending)
+    throw new UnresolvedName(name, binding?.id, binding?.scope === "global");
   recordDefinition(refs, name, binding.id);
   if (!binding.fn || binding.error)
     throw new InvalidBinding(
@@ -732,7 +764,9 @@ function visit(
         const fn = resolveRootFunction(target, scope, refs);
         const args = node.args!.slice(1).map(next);
         const local = new Map(fn.scope);
-        const sampleSite = { regionId: fn.id, root: fn.node };
+        const sampleSite = {
+          regionId: fn.id, root: fn.node, globalOrigin: site.globalOrigin,
+        };
         return solveWorksheetRoot(target, (x) => {
           local.set(fn.params[0], { id: "", value: x });
           // Samples share the budget and dependencies, not the display of individual branches.
@@ -987,7 +1021,7 @@ function statementLatex(
   const left = s.name
     ? label(s.name) +
       (s.params ? "\\left(" + s.params.map(label).join(";") + "\\right)" : "") +
-      "\\coloneq "
+      (s.global ? "\\equiv " : "\\coloneq ")
     : "";
   return left + tex(n, scope, false, 0, product, semantic, printBreaks);
 }
@@ -1035,15 +1069,22 @@ function recordError(result: Result, error: unknown, regionId: string) {
     };
   }
 }
-function definitionName(b: Equation) {
-  if (b.sourceFormat !== "latex") return statement(b.source).name;
+function definitionHeader(b: Equation) {
+  if (b.sourceFormat !== "latex") return statement(b.source);
   // A partial visual redefinition still shadows the previous value of that name.
-  const at = /\\coloneqq?\b|:=/.exec(b.source);
-  return at
-    ? statement(fromLatex(b.source.slice(0, at.index)) + " :=").name
-    : "";
+  const op = /\\(?:coloneqq?|equiv)\b|::=|[≔≡]|:=/.exec(b.source);
+  if (!op) return statement("");
+  return statement(
+    fromLatex(b.source.slice(0, op.index)) +
+      (op[0] === "\\equiv" || /::=|[≔≡]/.test(op[0]) ? " ::=" : " :="),
+  );
 }
-function equation(b: Equation, scope: Scope, indexBase: IndexBase): Result {
+function equation(
+  b: Equation,
+  scope: Scope,
+  indexBase: IndexBase,
+  diagnosis?: DiagnosticStep,
+): Result {
   const result: Result = {
     latex: "",
     symbols: [],
@@ -1052,19 +1093,30 @@ function equation(b: Equation, scope: Scope, indexBase: IndexBase): Result {
   };
   const roots: RootReport[] = [];
   let name = "";
+  const origin: Pick<Binding, "id" | "scope"> = { id: b.id };
+  const declaredError = diagnosis ? new TracedError(diagnosis) : undefined;
   try {
+    const s = definitionHeader(b);
+    name = s.name;
+    if (s.global) {
+      result.scope = origin.scope = "global";
+      result.name = name;
+    }
     if (b.sourceFormat === "latex") {
-      name = definitionName(b);
+      if (declaredError) throw declaredError;
       tree(statement(fromLatex(b.source)).body);
       throw new Error(
         "Confirme o rascunho no editor matemático para calcular.",
       );
     }
-    const s = statement(b.source);
-    name = s.name;
     result.name = name;
     result.evaluate = s.evaluate;
     const n = tree(s.body);
+    const site: EvaluationSite = {
+      regionId: b.id,
+      root: n,
+      ...(s.global ? { globalOrigin: { id: b.id, name } } : {}),
+    };
     const definitionScope = s.params ? new Map(scope) : scope;
     for (const p of s.params ?? []) definitionScope.set(p, { id: "" });
     result.printTerms = statementLatex(
@@ -1076,13 +1128,11 @@ function equation(b: Equation, scope: Scope, indexBase: IndexBase): Result {
       true,
     ).split("\u200b");
     result.latex = result.printTerms.join("");
+    if (declaredError) throw declaredError;
     if (s.params) {
-      references(n, definitionScope, s.params, result, {
-        regionId: b.id,
-        root: n,
-      });
+      references(n, definitionScope, s.params, result, site);
       scope.set(name, {
-        id: b.id,
+        ...origin,
         fn: { id: b.id, params: s.params, node: n, scope: definitionScope },
       });
     } else {
@@ -1093,7 +1143,7 @@ function equation(b: Equation, scope: Scope, indexBase: IndexBase): Result {
         result,
         { left: 6000 },
         indexBase,
-        { regionId: b.id, root: n, branches, roots },
+        { ...site, branches, roots },
       );
       const display = ({ n, u }: ReturnType<typeof measure>) =>
         quantityText(n, u, b.precision);
@@ -1122,19 +1172,100 @@ function equation(b: Equation, scope: Scope, indexBase: IndexBase): Result {
         ).split("\u200b");
         result.substitution = result.printSubstitution.join("");
       }
-      if (name) scope.set(name, { id: b.id, value });
+      if (name) scope.set(name, { ...origin, value });
     }
   } catch (e) {
-    recordError(result, e, b.id);
+    recordError(result, declaredError ?? e, b.id);
     if (name)
       scope.set(name, {
-        id: b.id,
+        ...origin,
         error: result.error,
         diagnostic: result.diagnostic,
       });
   }
   if (roots.length) result.roots = roots;
   return result;
+}
+function declarations(regions: readonly Block[]) {
+  const headers = new Map<string, Declaration>();
+  for (const block of regions) {
+    if (block.kind !== "equation") continue;
+    try {
+      const header = definitionHeader(block);
+      if (header.name) headers.set(block.id, { block, header });
+    } catch {
+      // Invalid headers are diagnosed by the equation itself.
+    }
+  }
+  return headers;
+}
+function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: IndexBase) {
+  const scope: Scope = new Map();
+  const globals = new Map<string, Declaration>();
+  const results = new Map<string, Result>();
+  for (const def of headers.values()) {
+    const { name, global } = def.header;
+    if (!global || globals.has(name)) continue;
+    globals.set(name, def);
+    scope.set(name, { id: def.block.id, scope: "global", pending: true });
+  }
+  const cycles = circularDefinitions(globals);
+  for (const { block, header } of headers.values()) {
+    if (!header.global) continue;
+    const name = header.name;
+    const primary = globals.get(name)!.block;
+    if (primary.id !== block.id) {
+      results.set(
+        block.id,
+        equation(block, new Map(), indexBase, {
+          regionId: block.id,
+          message: `Definição global duplicada de ${name}. Vale a primeira na ordem da folha.`,
+          cause: {
+            regionId: primary.id,
+            message: `Primeira definição global de ${name}.`,
+          },
+        }),
+      );
+    } else {
+      results.set(block.id, equation(block, scope, indexBase, cycles.get(name)));
+    }
+  }
+  return { scope, results };
+}
+type CalculationDocument = Pick<Worksheet, "blocks"> & Partial<Pick<Worksheet, "indexBase">>;
+
+export function visibleGlobals(
+  { blocks, indexBase = DEFAULT_INDEX_BASE }: CalculationDocument,
+  regionId: string,
+  source: string,
+  sourceFormat?: "latex",
+) {
+  const regions = ordered(blocks);
+  const index = regions.findIndex((block) => block.id === regionId);
+  const target = regions[index];
+  if (target?.kind !== "equation") return [];
+  regions[index] = { ...target, source, sourceFormat };
+  const headers = declarations(regions);
+  const { scope } = globalScope(headers, indexBase);
+  const current = headers.get(regionId)?.header;
+  const shadowed = new Set<string>();
+  const earlierGlobals = new Set<string>();
+  for (const block of regions.slice(0, index)) {
+    const header = headers.get(block.id)?.header;
+    if (!header) continue;
+    if (header.global) earlierGlobals.add(block.id);
+    else shadowed.add(header.name);
+  }
+  const suggestions: { name: string; id: string; params?: string[] }[] = [];
+  for (const [name, binding] of scope) {
+    if (binding.error || binding.pending || current?.params?.includes(name))
+      continue;
+    if (current?.global) {
+      if (!earlierGlobals.has(binding.id)) continue;
+    } else if (shadowed.has(name)) continue;
+    suggestions.push({ name, id: binding.id, params: binding.fn?.params });
+  }
+  return suggestions;
 }
 function graph(b: Plot, scope: Scope, indexBase: IndexBase): Result {
   const result: Result = {
@@ -1212,23 +1343,18 @@ function graph(b: Plot, scope: Scope, indexBase: IndexBase): Result {
 export function calculate({
   blocks,
   indexBase = DEFAULT_INDEX_BASE,
-}: Pick<Worksheet, "blocks"> & Partial<Pick<Worksheet, "indexBase">>) {
-  const scope: Scope = new Map(),
-    results = new Map<string, Result>();
+}: CalculationDocument) {
+  const results = new Map<string, Result>();
   const regions = ordered(blocks);
+  const headers = declarations(regions);
+  const { scope, results: globalResults } = globalScope(headers, indexBase);
   // A future definition must never silently acquire the meaning of a unit (e.g. L).
-  for (const b of regions)
-    if (b.kind === "equation") {
-      try {
-        const name = definitionName(b);
-        if (name && !scope.has(name))
-          scope.set(name, { id: b.id, pending: true });
-      } catch {
-        /* Diagnosed when the region is evaluated. */
-      }
-    }
+  for (const { block, header } of headers.values())
+    if (!header.global && !scope.has(header.name))
+      scope.set(header.name, { id: block.id, pending: true });
   for (const b of regions) {
-    if (b.kind === "equation") results.set(b.id, equation(b, scope, indexBase));
+    if (b.kind === "equation")
+      results.set(b.id, globalResults.get(b.id) ?? equation(b, scope, indexBase));
     if (b.kind === "plot") results.set(b.id, graph(b, scope, indexBase));
   }
   // Linked results may precede their source on the sheet.

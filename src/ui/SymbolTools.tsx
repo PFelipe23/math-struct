@@ -21,7 +21,14 @@ export const roleNames = {
   unresolved: "Nome ainda indisponível",
 };
 export function symbolDescription(use: SymbolUse) {
-  const role = roleNames[use.role];
+  let role = roleNames[use.role];
+  if (use.scope === "global")
+    role =
+      use.role === "unresolved"
+        ? "Global ainda indisponível"
+        : use.role === "function"
+          ? "Função global"
+          : "Variável global";
   const choice =
     use.role === "unit" || use.explicit
       ? use.explicit

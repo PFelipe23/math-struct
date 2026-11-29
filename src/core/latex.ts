@@ -14,6 +14,7 @@ const words = new Map(
     div: "/",
     coloneq: ":=",
     coloneqq: ":=",
+    equiv: "::=",
     colon: ":",
     lparen: "(",
     rparen: ")",
@@ -239,7 +240,7 @@ export function fromLatex(latex: string, semantic = false): string {
   const linear = read(false, 0)
     .trim()
     .replace(/\s*_\s*/g, "_")
-    .replace(/\s*:\s*=\s*/g, " := ")
+    .replace(/\s*(::?)\s*=\s*/g, " $1= ")
     .replace(/(?<![:<>=!])=(?!=|$)/g, " == ")
     .replace(/\s+/g, " ")
     .trim();
