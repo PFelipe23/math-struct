@@ -35,6 +35,7 @@ import { groupDelta, intersects } from "./selection";
 import { branchLabel, texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
 import { MathView, PrintMath, VisualEditor } from "./MathView";
+import { TablePreview } from "./TableEditor";
 import { RootReportView } from "./RootReport";
 import { LinearSystemReportView } from "./LinearSystemReport";
 import {
@@ -768,6 +769,23 @@ export function RegionLayer({
                         variable={b.variable}
                       />
                     )}
+                  </>
+                )}
+                {b.kind === "table" && (
+                  <>
+                    <div className="table-heading">
+                      {label || <strong data-edit-field="label">{b.label || "Tabela de dados"}</strong>}
+                      {onEdit && (
+                        <button type="button" className="outline" onClick={(e) => {
+                          e.stopPropagation();
+                          onEdit(b.id);
+                        }}>{b.mode === "input" ? "Editar tabela" : "Ver resultados"}</button>
+                      )}
+                    </div>
+                    <TablePreview
+                      data={b.mode === "input" ? b : r?.table}
+                      previewName={b.mode === "input" ? "Entrada" : "Resultado"}
+                    />
                   </>
                 )}
                 {b.kind === "summary" && (

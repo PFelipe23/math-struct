@@ -14,8 +14,11 @@ import {
   thermalValue,
   type Temperature,
 } from "./temperature";
-import type { Block, Equation, IndexBase, Plot, Worksheet } from "./model";
+import type { Block, DataTable, Equation, IndexBase, Plot, Worksheet } from "./model";
 import { DEFAULT_INDEX_BASE, ordered } from "./model";
+import {
+  cellAddress, cellIssue, tableNumber, TABLE_FUNCTION, type TableData,
+} from "./table";
 import { fromLatex } from "./latex";
 import { bisect, type RootReport } from "./root";
 import { circularDefinitions, type Declaration } from "./globalDeclarations";
@@ -40,6 +43,7 @@ import {
   matrixNodes,
   unitSpelling,
   statement,
+  tableColumnId,
   tree,
 } from "./syntax";
 export { isUnitName, normal, prettyName, statement, tree } from "./syntax";
@@ -222,6 +226,7 @@ export interface Result extends DefinitionReferences {
   unresolved?: { symbol: string; regionId: string; definitionId?: string };
   diagnostic?: DiagnosticStep;
   plot?: Curve;
+  table?: TableData;
 }
 export interface Curve {
   points: (readonly [number, number] | null)[];
@@ -673,6 +678,20 @@ function symbol(name: string, scope: Scope, refs: DefinitionReferences): Value {
   recordSymbol(refs, { name, role: "unresolved", explicit });
   throw new UnresolvedName(name);
 }
+function readColumn(id: string, scope: Scope, refs: DefinitionReferences): Value {
+  const binding = scope.get(TABLE_FUNCTION + ":" + id);
+  recordSymbol(refs, { name: TABLE_FUNCTION, role: "builtin" });
+  if (!binding) {
+    recordSymbol(refs, { name: id, role: "unresolved" });
+    throw new InvalidBinding("Coluna de tabela indisponível. Confira a referência " + id + ".");
+  }
+  recordSymbol(refs, { name: id, role: "variable", definitionId: binding.id });
+  recordDefinition(refs, id, binding.id);
+  if (binding.value === undefined)
+    throw new InvalidBinding(binding.error!, binding.diagnostic);
+  return binding.value;
+}
+
 function resolveFunction(
   name: string,
   scope: Scope,
@@ -877,6 +896,8 @@ function visit(
     }
     if (node.type === "FunctionNode" && typeof node.fn === "object") {
       const name = node.fn.name;
+      const column = tableColumnId(node);
+      if (column) return readColumn(column, scope, refs);
       if (name === ROOT_FUNCTION) {
         recordSymbol(refs, { name, role: "builtin" });
         const target = rootTarget(node.args!);
@@ -955,6 +976,11 @@ function references(
       });
     else if (n.type === "FunctionNode" && typeof n.fn === "object") {
       const name = n.fn.name;
+      const column = tableColumnId(n);
+      if (column) {
+        inspect(() => readColumn(column, scope, refs));
+        return;
+      }
       if (n.piecewise) {
         for (const c of n.args!)
           references(c, scope, params, refs, site, depth + 1, true);
@@ -1094,6 +1120,9 @@ export function tex(
     }
     if (n.type === "FunctionNode" && typeof n.fn === "object") {
       const name = n.fn.name;
+      const column = tableColumnId(n);
+      if (column) return "\\operatorname{" + name + "}\\left(" +
+        mathName(column) + "\\right)";
       if (name === "sqrt" && args.length === 1)
         return "\\sqrt{" + write(args[0]) + "}";
       const label = builtins.has(name)
@@ -1346,8 +1375,7 @@ function declarations(regions: readonly Block[]) {
   }
   return headers;
 }
-function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: IndexBase) {
-  const scope: Scope = new Map();
+function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: IndexBase, scope: Scope) {
   const globals = new Map<string, Declaration>();
   const results = new Map<string, Result>();
   for (const def of headers.values()) {
@@ -1423,7 +1451,7 @@ export function visibleGlobals(
   if (target?.kind !== "equation") return [];
   regions[index] = { ...target, source, sourceFormat };
   const headers = declarations(regions);
-  const { scope } = globalScope(headers, indexBase);
+  const { scope } = globalScope(headers, indexBase, tableScope(regions));
   const current = headers.get(regionId)?.header;
   const shadowed = new Set<string>();
   const earlierGlobals = new Set<string>();
@@ -1524,6 +1552,81 @@ function graph(b: Plot, scope: Scope, indexBase: IndexBase): Result {
   }
   return result;
 }
+function tableResult(id: string, error?: string, table?: TableData): Result {
+  return {
+    latex: "",
+    symbols: [],
+    dependencies: new Map(),
+    definitionIds: new Set(),
+    ...(error ? { error, diagnostic: { regionId: id, message: error } } : {}),
+    ...(table ? { table } : {}),
+  };
+}
+
+function tableScope(regions: readonly Block[], results?: Map<string, Result>): Scope {
+  const scope: Scope = new Map();
+  for (const table of regions) {
+    if (table.kind !== "table" || table.mode !== "input") continue;
+    let firstError: string | undefined;
+    table.columns.forEach((column, j) => {
+      let location = "Coluna " + (j + 1) + (column.title ? " (" + column.title + ")" : "");
+      let binding: Binding;
+      try {
+        const unit = thermalUnit(thermalNotation(column.unit.trim()));
+        const normalizedUnit = outputUnit(column.unit);
+        const scale = normalizedUnit && !unit ? unitScale(normalizedUnit) : 1;
+        const elements = table.rows.map((row, i) => {
+          location = cellAddress({ row: i, column: j }) + (column.title ? " (" + column.title + ")" : "");
+          const problem = cellIssue(row[j]);
+          if (problem) throw new Error(problem);
+          const number = tableNumber(row[j])!;
+          return unit ? temperatureAt(number, unit) : finite(math.multiply(number, scale));
+        });
+        binding = { id: table.id, value: vector(elements) };
+      } catch (cause) {
+        const error = location + ". " + message(cause);
+        firstError ??= error;
+        binding = { id: table.id, error, diagnostic: { regionId: table.id, message: error } };
+      }
+      scope.set(TABLE_FUNCTION + ":" + column.id, binding);
+    });
+    results?.set(table.id, tableResult(table.id, firstError));
+  }
+  return scope;
+}
+
+function linkedTable(table: DataTable, results: Map<string, Result>, source?: Equation) {
+  const origin = source && results.get(source.id);
+  const value = origin?.value;
+  if (!source || value === undefined) {
+    const report = tableResult(table.id, origin?.error
+      ? "A equação vinculada contém erro."
+      : "Escolha uma equação calculada para preencher a tabela.");
+    if (report.diagnostic && origin?.diagnostic) report.diagnostic.cause = origin.diagnostic;
+    if (source) report.definitionIds.add(source.id);
+    return report;
+  }
+  // Result columns retain a consistent unit even when the source mixes scales.
+  const values = isMatrix(value) ? value.rows
+    : isVector(value) ? value.elements.map((item) => [item])
+    : [[value]];
+  try {
+    const columns = values[0].map((item, j) => ({
+      id: "resultado" + (j + 1),
+      title: values[0].length === 1 ? "Valor" : "Coluna " + (j + 1),
+      unit: measure(item, source.unit).u,
+    }));
+    const rows = values.map((row) => row.map((item, j) =>
+      String(measure(item, columns[j].unit).n).replace(".", ","),
+    ));
+    const report = tableResult(table.id, undefined, { columns, rows });
+    report.definitionIds.add(source.id);
+    return report;
+  } catch (cause) {
+    return tableResult(table.id, message(cause));
+  }
+}
+
 export function calculate({
   blocks,
   indexBase = DEFAULT_INDEX_BASE,
@@ -1531,7 +1634,9 @@ export function calculate({
   const results = new Map<string, Result>();
   const regions = ordered(blocks);
   const headers = declarations(regions);
-  const { scope, results: globalResults } = globalScope(headers, indexBase);
+  const { scope, results: globalResults } = globalScope(
+    headers, indexBase, tableScope(regions, results),
+  );
   const run = ordinaryPass(headers, scope, indexBase);
   for (const b of regions) {
     if (b.kind === "equation")
@@ -1539,7 +1644,10 @@ export function calculate({
     if (b.kind === "plot") results.set(b.id, graph(b, scope, indexBase));
   }
   // Linked results may precede their source on the sheet.
+  const equations = new Map(regions.filter((b) => b.kind === "equation").map((b) => [b.id, b]));
   for (const b of regions) {
+    if (b.kind === "table" && b.mode === "result")
+      results.set(b.id, linkedTable(b, results, equations.get(b.target)));
     if (b.kind !== "summary") continue;
     const cause = results.get(b.target)?.diagnostic;
     if (cause)

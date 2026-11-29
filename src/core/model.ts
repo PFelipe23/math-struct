@@ -1,4 +1,5 @@
 import { paperGeometry, type PaperGeometry, type PrintSettings } from "./paper";
+import type { TableColumn } from "./table";
 export const PAGE_WIDTH = 794;
 export const PAGE_HEIGHT = 1123;
 export const BODY_WIDTH = 682;
@@ -9,7 +10,7 @@ export const MAX_BLOCKS = 650;
 export const LINE_BREAK = "\u2028";
 export type IndexBase = 0 | 1;
 export const DEFAULT_INDEX_BASE: IndexBase = 1;
-export type BlockKind = "equation" | "text" | "plot" | "image" | "summary";
+export type BlockKind = Block["kind"];
 export interface Point {
   x: number;
   y: number;
@@ -63,7 +64,14 @@ export interface Summary extends Base {
   target: string;
   missingTarget?: string;
 }
-export type Block = Equation | Note | Plot | Figure | Summary;
+export interface DataTable extends Base {
+  kind: "table";
+  mode: "input" | "result";
+  target: string;
+  columns: TableColumn[];
+  rows: string[][];
+}
+export type Block = Equation | Note | Plot | Figure | Summary | DataTable;
 export interface PageBreak {
   id: string;
   name: string;
@@ -86,6 +94,9 @@ export interface Worksheet {
   print: PrintSettings & { breaks: PageBreak[] };
 }
 export const uid = () => crypto.randomUUID();
+export function createTableColumn(index: number): TableColumn {
+  return { id: "col" + uid().replaceAll("-", ""), title: "Coluna " + (index + 1), unit: "" };
+}
 export function blank(): Worksheet {
   return {
     format: "openstruct.mathstruct",
@@ -183,6 +194,7 @@ export function blockHeight(b: Block) {
     return lines * (heading ? 26 : 22) + 4 * (text.split("\n").length - 1);
   }
   if (b.kind === "summary") return 70;
+  if (b.kind === "table") return 98 + Math.min(b.mode === "input" ? b.rows.length : 4, 4) * 25;
   return b.substitution ? 91 : 69;
 }
 export function createBlock(kind: BlockKind, x: number, y: number): Block {
@@ -192,6 +204,7 @@ export function createBlock(kind: BlockKind, x: number, y: number): Block {
     plot: 570,
     image: 300,
     summary: 320,
+    table: 430,
   };
   const w = widths[kind];
   const base = {
@@ -229,6 +242,12 @@ export function createBlock(kind: BlockKind, x: number, y: number): Block {
       return { ...base, kind, src: "", height: 120 };
     case "summary":
       return { ...base, kind, target: "" };
+    case "table":
+      return {
+        ...base, kind, label: "Tabela de dados", mode: "input", target: "",
+        columns: [createTableColumn(0), createTableColumn(1)],
+        rows: [["", ""], ["", ""], ["", ""]],
+      };
   }
 }
 // Find the first free vertical interval in the new block's column.

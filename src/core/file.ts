@@ -5,6 +5,7 @@ import {
   type PaperName,
   type ReportIdentity,
 } from "./paper";
+import { MAX_CELL_LENGTH, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, tableColumnIdentifier } from "./table";
 import { formulaSyntax } from "./syntax";
 import {
   BODY_HEIGHT,
@@ -152,6 +153,30 @@ function readBlock(
       )
         throw new Error("Imagem incorporada inválida.");
       return { ...base, kind: b.kind, src, height: num(b.height, 35, 500) };
+    }
+    case "table": {
+      if (b.mode !== "input" && b.mode !== "result")
+        throw new Error("Origem da tabela inválida.");
+      if (!Array.isArray(b.columns) || b.columns.length < 1 || b.columns.length > MAX_TABLE_COLUMNS)
+        throw new Error("Número de colunas da tabela inválido.");
+      const columns = b.columns.map((raw) => {
+        const column = obj(raw);
+        const id = uniqueId(column.id, ids);
+        if (!tableColumnIdentifier.test(id)) throw new Error("Identificador de coluna inválido.");
+        return { id, title: str(column.title, 100), unit: str(column.unit, 100) };
+      });
+      if (!Array.isArray(b.rows) || b.rows.length < 1 || b.rows.length > MAX_TABLE_ROWS)
+        throw new Error("Número de linhas da tabela inválido.");
+      const rows = b.rows.map((row) => {
+        if (!Array.isArray(row) || row.length !== columns.length)
+          throw new Error("Cada linha da tabela deve ter uma célula por coluna.");
+        return row.map((cell) => {
+          const value = str(cell, MAX_CELL_LENGTH);
+          if (/[\t\r\n]/.test(value)) throw new Error("Delimitador inválido na célula da tabela.");
+          return value;
+        });
+      });
+      return { ...base, kind: b.kind, mode: b.mode, target: str(b.target, 100), columns, rows };
     }
     case "summary": {
       const target = str(b.target, 100);

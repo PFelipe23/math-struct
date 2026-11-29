@@ -1506,3 +1506,47 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
   font-size: 11px;
   margin-bottom: 4px;
 }
+
+/* Data tables in the sheet and in the editing window. */
+.table-heading, .table-pages, .table-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.table-heading { justify-content: space-between; margin-bottom: 5px; }
+.table-heading button { flex-shrink: 0; }
+.table-scroll { max-width: 100%; overflow: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.data-table :is(th, td) { border: 1px solid var(--line); padding: 4px 8px; text-align: start; }
+.data-table th { background: #f3f5fb; font-weight: 600; }
+.data-table td { font-variant-numeric: tabular-nums; }
+.data-table small, .table-count { color: #525b70; }
+.table-count { display: block; margin-top: 4px; }
+.b-table .data-table { table-layout: fixed; }
+.b-table .data-table :is(th, td) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.table-dialog { width: min(900px, 95vw); max-height: 90dvh; overflow: auto; }
+.table-dialog::backdrop { background: #22283b70; }
+.table-dialog .dialog-title { margin-bottom: 12px; }
+.table-actions { flex-wrap: wrap; }
+.table-grid-wrap { max-height: 47dvh; }
+.table-grid thead th { position: sticky; top: 0; z-index: 1; }
+.table-grid tbody th { white-space: nowrap; width: 1%; }
+.table-grid td { padding: 0; min-width: 120px; }
+.table-grid input { min-width: 0; width: 100%; color: inherit; }
+.table-grid td input { padding: 7px; border: 0; background: transparent; font: inherit; }
+.table-grid input:focus-visible { outline: 2px solid #5355a5; outline-offset: -2px; }
+.table-grid td[data-selected] { background: #eef0ff; }
+.table-grid td[data-affected] { box-shadow: inset 0 0 0 2px #ac6328; }
+.table-grid input[aria-invalid="true"] { box-shadow: inset 3px 0 #a33030; }
+.table-column { display: grid; gap: 4px; min-width: 140px; }
+.table-column input { padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; }
+.table-pages { justify-content: center; margin: 8px 0; }
+.table-pages button { display: inline-flex; }
+.table-paste { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.table-paste h3 { font-size: .9rem; margin: 0; }
+.table-paste pre { overflow: auto; white-space: pre; tab-size: 12; }
+.table-status { min-height: 1.2em; }
+.table-dialog textarea { width: 100%; min-height: 5em; }
+@media print {
+  .table-dialog, .table-dialog::backdrop { display: none !important; }
+}
