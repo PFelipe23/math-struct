@@ -9,6 +9,7 @@ import { formulaSyntax } from "./syntax";
 import {
   BODY_HEIGHT,
   BODY_WIDTH,
+  DEFAULT_INDEX_BASE,
   FORMAT_VERSION,
   MAX_BLOCKS,
   MAX_PAGES,
@@ -293,6 +294,9 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
     throw new Error("Versão do arquivo MathStruct inválida ou incompatível.");
   }
   const title = str(d.title, 140);
+  const indexBase = d.indexBase === undefined ? DEFAULT_INDEX_BASE : d.indexBase;
+  if (indexBase !== 0 && indexBase !== 1)
+    throw new Error("A base dos índices precisa ser 0 ou 1.");
   const ids = new Set<string>();
   const { blocks, breaks, settings } =
     d.version === 1 ? migrateV1(d, ids) : readV2(d, ids);
@@ -301,6 +305,7 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
     version: FORMAT_VERSION,
     documentId: d.documentId === undefined ? uid() : documentId(d.documentId),
     title,
+    indexBase,
     blocks,
     print: { ...settings, breaks },
   };

@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { ordered, type Block, type Sheet, type Worksheet } from "../core/model";
+import { ordered, type Block, type IndexBase, type Sheet, type Worksheet } from "../core/model";
 import type { Result } from "../core/engine";
 
 export const kindName = {
@@ -93,6 +93,7 @@ interface Props {
   onOrder: (dir: number) => void;
   onRemovePage: () => void;
   onDoc: (title: string) => void;
+  onIndexBase: (base: IndexBase) => void;
   onPage: (name: string) => void;
   onEdit: () => void;
   onImage: () => void;
@@ -113,6 +114,7 @@ export function Inspector({
   onOrder,
   onRemovePage,
   onDoc,
+  onIndexBase,
   onPage,
   onEdit,
   onImage,
@@ -149,6 +151,16 @@ export function Inspector({
             onChange={onDoc}
             max={140}
           />
+          <label className="field">
+            Base dos índices
+            <select
+              value={doc.indexBase}
+              onChange={(e) => onIndexBase(e.target.value === "0" ? 0 : 1)}
+            >
+              <option value={1}>1 · Primeiro elemento em v[1]</option>
+              <option value={0}>0 · Primeiro elemento em v[0]</option>
+            </select>
+          </label>
           {paged && (
             <>
               <Field
