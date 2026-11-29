@@ -31,6 +31,7 @@ const namesOfUnits = new RegExp(
   `(?<![\\p{L}\\p{N}_])(?:${listed})(?![\\p{L}\\p{N}_])`,
   "gu",
 );
+export const ROOT_FUNCTION = "raiz";
 export const builtins = new Set([
   "sin",
   "cos",
@@ -42,6 +43,7 @@ export const builtins = new Set([
   "log",
   "min",
   "max",
+  ROOT_FUNCTION,
 ]);
 export const constants = new Map([
   ["pi", Math.PI],
@@ -127,6 +129,7 @@ export function isUnitName(name: string) {
   return units.has(name);
 }
 const trees = new Map<string, { node: MathNode; expression: Syntax }>();
+const rootCallPrefix = /(?<![\p{L}\p{N}\p{M}_])raiz\s*\(\s*$/u;
 function lowerCases(source: string, name: string) {
   const braces: boolean[] = [];
   let invalid = false;
@@ -424,10 +427,9 @@ export function symbolTokens(source: string): SymbolToken[] {
     literalUnit: quantities.some(
       (q) => m.index! >= q.start && m.index! < q.end,
     ),
-    call: body
-      .slice(m.index! + m[0].length)
-      .trimStart()
-      .startsWith("("),
+    call:
+      body.slice(m.index! + m[0].length).trimStart().startsWith("(") ||
+      rootCallPrefix.test(body.slice(0, m.index!)),
   }));
 }
 export function setTokenRole(

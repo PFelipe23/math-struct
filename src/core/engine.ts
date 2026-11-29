@@ -9,6 +9,7 @@ import {
   temperatureAt,
   thermalFactor,
   thermalNotation,
+  thermalSymbol,
   thermalUnit,
   thermalValue,
   type Temperature,
@@ -16,6 +17,7 @@ import {
 import type { Equation, IndexBase, Plot, Worksheet } from "./model";
 import { DEFAULT_INDEX_BASE, ordered } from "./model";
 import { fromLatex } from "./latex";
+import { bisect, type RootReport } from "./root";
 
 import {
   builtins,
@@ -29,6 +31,7 @@ import {
   isUnitName,
   normal,
   operatorRank,
+  ROOT_FUNCTION,
   unitSpelling,
   statement,
   tree,
@@ -108,6 +111,7 @@ interface EvaluationSite {
   regionId: string;
   root: MathNode;
   branches?: BranchChoice[];
+  roots?: RootReport[];
 }
 export interface BranchChoice {
   regionId: string;
@@ -178,6 +182,7 @@ export interface Result extends DefinitionReferences {
   unit?: string;
   temperatureKind?: Temperature["kind"];
   branches?: BranchChoice[];
+  roots?: RootReport[];
   display?: string;
   vectorLatex?: string;
   substitution?: string;
@@ -209,6 +214,8 @@ export const unitText = (u: string) =>
     .replaceAll("^3", "³")
     .replaceAll("^4", "⁴")
     .replace(/\s*\/\s*/g, "/");
+export const quantityText = (n: number, u: string, precision = 12) =>
+  numberText(n, precision) + (u ? " " + unitText(u) : "");
 const isUnit = (a: Value): a is Unit =>
   typeof a === "object" && a !== null && "isUnit" in a && a.isUnit === true;
 export interface VectorValue {
@@ -553,6 +560,103 @@ function resolveFunction(
     );
   return binding.fn;
 }
+function rootTarget(args: readonly MathNode[]) {
+  if (args.length !== 5)
+    throw new InvalidBinding("Use raiz(função; inferior; superior; tolerância em x; limite de iterações).");
+  const target = args[0];
+  if (target.type !== "SymbolNode" || !identifier.test(target.name!) || reservedName(target.name!))
+    throw new InvalidBinding("O primeiro argumento de raiz deve ser o nome de uma função definida na folha.");
+  return target.name!;
+}
+function resolveRootFunction(name: string, scope: Scope, refs: DefinitionReferences) {
+  const fn = resolveFunction(name, scope, refs);
+  if (fn.params.length !== 1)
+    throw new InvalidBinding("A função " + name + " deve ter um único parâmetro para a bisseção.");
+  return fn;
+}
+function compatibleQuantity(a: Quantity, b: Quantity): boolean {
+  if (typeof a === "number") return typeof b === "number";
+  return isTemperature(a)
+    ? isTemperature(b) && a.kind === b.kind
+    : isUnit(b) && a.equalBase(b);
+}
+function solveWorksheetRoot(
+  name: string,
+  evaluate: (x: Quantity) => Value,
+  args: readonly Value[],
+  reports?: RootReport[],
+): Quantity {
+  const lower = scalar(args[0], "O extremo inferior deve ser escalar.");
+  const upper = scalar(args[1], "O extremo superior deve ser escalar.");
+  const tolerance = scalar(args[2], "A tolerância em x deve ser escalar.");
+  const maxIterations = args[3];
+  if (typeof maxIterations !== "number")
+    throw new Error("O limite de iterações deve ser um número inteiro adimensional.");
+  if (!compatibleQuantity(lower, upper))
+    throw new Error("Os extremos do intervalo devem ter unidades compatíveis.");
+
+  const lo = measure(lower);
+  const hi = measure(upper, lo.u);
+  const domainThermal = isTemperature(lower) ? lower : undefined;
+  if (domainThermal) {
+    if (!isTemperature(tolerance) || tolerance.kind !== "difference")
+      throw new Error("Informe a tolerância em x como uma variação de temperatura (Δ).");
+  } else if (!compatibleQuantity(lower, tolerance)) {
+    throw new Error("A tolerância em x deve usar uma unidade compatível com a do intervalo.");
+  }
+  const tol = measure(tolerance, domainThermal
+    ? thermalSymbol({ kind: "difference", scale: domainThermal.scale })
+    : lo.u);
+  const scale = lo.u && !domainThermal ? unitScale(lo.u) : null;
+  function at(x: number): Quantity {
+    // Use the original quantities at the bounds to avoid rounding an exact endpoint.
+    if (x === lo.n) return lower;
+    if (x === hi.n) return upper;
+    return domainThermal ? temperatureAt(x, domainThermal)
+      : scale !== null ? finite(math.multiply(x, scale)) : x;
+  }
+  let reference: Quantity | undefined;
+  let residueUnit = "";
+  const search = bisect((x) => {
+    try {
+      const residue = scalar(evaluate(at(x)), "A função deve retornar um resíduo escalar.");
+      if (isTemperature(residue) && residue.kind === "absolute")
+        throw new Error("Use uma variação de temperatura (Δ), não uma temperatura absoluta, como resíduo.");
+      if (reference === undefined) {
+        reference = residue;
+        const first = measure(residue);
+        residueUnit = first.u;
+        return first.n;
+      }
+      if (!compatibleQuantity(reference, residue))
+        throw new Error("A função deve retornar resíduos de unidades compatíveis em todo o intervalo.");
+      return measure(residue, residueUnit).n;
+    } catch (error) {
+      throw new InvalidBinding(
+        "Falha ao avaliar " + name + "(" + quantityText(x, lo.u) + "). " + message(error),
+        error instanceof TracedError ? error.step : undefined,
+      );
+    }
+  }, lo.n, hi.n, tol.n, maxIterations);
+  reports?.push({
+    functionName: name, domainUnit: lo.u, residueUnit, tolerance: tol.n,
+    toleranceUnit: tol.u, search, maxIterations,
+  });
+  if (search.status === "same-sign") {
+    const [a, b] = search.endpoints.map(({ x, y }) =>
+      name + "(" + quantityText(x, lo.u) + ") = " + quantityText(y, residueUnit));
+    throw new Error(
+      "Sem mudança de sinal. " + a + " e " + b +
+      " têm o mesmo sinal. A bisseção exige sinais opostos ou um zero em um extremo e pode não detectar uma raiz tangente.",
+    );
+  }
+  if (search.status === "iteration-limit")
+    throw new Error("A bisseção não convergiu. Limite de iterações atingido (" + maxIterations +
+      "). A estimativa não foi usada como resultado.");
+  if (search.status === "precision-limit")
+    throw new Error("A precisão numérica impediu atingir a tolerância em x. A estimativa não foi usada como resultado.");
+  return at(search.estimate.x);
+}
 function visit(
   node: MathNode,
   scope: Scope,
@@ -621,8 +725,21 @@ function visit(
       return finite(operate(node.op!, args));
     }
     if (node.type === "FunctionNode" && typeof node.fn === "object") {
-      const name = node.fn.name,
-        args = node.args!.map(next);
+      const name = node.fn.name;
+      if (name === ROOT_FUNCTION) {
+        recordSymbol(refs, { name, role: "builtin" });
+        const target = rootTarget(node.args!);
+        const fn = resolveRootFunction(target, scope, refs);
+        const args = node.args!.slice(1).map(next);
+        const local = new Map(fn.scope);
+        const sampleSite = { regionId: fn.id, root: fn.node };
+        return solveWorksheetRoot(target, (x) => {
+          local.set(fn.params[0], { id: "", value: x });
+          // Samples share the budget and dependencies, not the display of individual branches.
+          return visit(fn.node, local, refs, budget, indexBase, sampleSite, depth + 1);
+        }, args, site.roots);
+      }
+      const args = node.args!.map(next);
       if (builtins.has(name)) {
         recordSymbol(refs, { name, role: "builtin" });
         return finite(builtin(name, args.map((value) => scalar(value))));
@@ -685,6 +802,13 @@ function references(
       if (n.piecewise) {
         for (const c of n.args!)
           references(c, scope, params, refs, site, depth + 1, true);
+        return;
+      }
+      if (name === ROOT_FUNCTION) {
+        recordSymbol(refs, { name, role: "builtin" });
+        inspect(() => resolveRootFunction(rootTarget(n.args!), scope, refs));
+        for (const arg of n.args!.slice(1))
+          references(arg, scope, params, refs, site, depth + 1, deferred);
         return;
       }
       if (!builtins.has(name)) inspect(() => resolveFunction(name, scope, refs));
@@ -926,6 +1050,7 @@ function equation(b: Equation, scope: Scope, indexBase: IndexBase): Result {
     dependencies: new Map(),
     definitionIds: new Set(),
   };
+  const roots: RootReport[] = [];
   let name = "";
   try {
     if (b.sourceFormat === "latex") {
@@ -968,10 +1093,10 @@ function equation(b: Equation, scope: Scope, indexBase: IndexBase): Result {
         result,
         { left: 6000 },
         indexBase,
-        { regionId: b.id, root: n, branches },
+        { regionId: b.id, root: n, branches, roots },
       );
       const display = ({ n, u }: ReturnType<typeof measure>) =>
-        numberText(n, b.precision) + (u ? " " + unitText(u) : "");
+        quantityText(n, u, b.precision);
       if (isVector(value)) {
         const parts = value.elements.map((item) => measure(item, b.unit));
         result.display = "[" + parts.map(display).join("; ") + "]";
@@ -1008,6 +1133,7 @@ function equation(b: Equation, scope: Scope, indexBase: IndexBase): Result {
         diagnostic: result.diagnostic,
       });
   }
+  if (roots.length) result.roots = roots;
   return result;
 }
 function graph(b: Plot, scope: Scope, indexBase: IndexBase): Result {

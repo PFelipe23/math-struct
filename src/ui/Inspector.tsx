@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { ordered, type Block, type IndexBase, type Sheet, type Worksheet } from "../core/model";
 import type { Result } from "../core/engine";
+import { RootReportView } from "./RootReport";
 
 export const kindName = {
   equation: "Equação",
@@ -374,6 +375,7 @@ export function Inspector({
                   Confirme a edição para recalcular o resultado.
                 </p>
               )}
+              {r?.roots?.map((report, i) => <RootReportView key={i} report={report} />)}
               {r?.error ? (
                 <p className="error">{r.error}</p>
               ) : (
