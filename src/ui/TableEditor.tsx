@@ -177,8 +177,14 @@ export function TableEditor({
     select(next, e.shiftKey && e.key.startsWith("Arrow"), true);
   }
 
+  function updateGrid(patch: Partial<DataTable>, group?: string) {
+    setFeedback(paste ? "A tabela mudou. Cole novamente para conferir a área afetada." : "");
+    setPaste(undefined);
+    update(patch, group);
+  }
+
   function editCell(cell: Cell, text: string) {
-    update(
+    updateGrid(
       {
         rows: table.rows.map((row, index) =>
           index !== cell.row
@@ -193,7 +199,7 @@ export function TableEditor({
   }
 
   function editColumn(index: number, field: "title" | "unit", value: string) {
-    update(
+    updateGrid(
       {
         columns: table.columns.map((column, j) =>
           j === index ? { ...column, [field]: value } : column,
@@ -205,7 +211,7 @@ export function TableEditor({
 
   function changeRows(insert: boolean) {
     const row = active.row;
-    update({
+    updateGrid({
       rows: insert
         ? [
             ...table.rows.slice(0, row + 1),
@@ -332,7 +338,7 @@ export function TableEditor({
                   className="outline"
                   disabled={width >= MAX_TABLE_COLUMNS}
                   onClick={() =>
-                    update({
+                    updateGrid({
                       columns: [...table.columns, createTableColumn(width)],
                       rows: table.rows.map((row) => [...row, ""]),
                     })

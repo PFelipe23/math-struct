@@ -83,6 +83,18 @@ describe("tabelas da memória", () => {
     );
   });
 
+  it("usa as unidades personalizadas das colunas em somatórios e no gráfico", () => {
+    const { doc, table, second } = fixture();
+    doc.customUnits = [{ symbol: "uForca", factor: 2, reference: "kN" }];
+    doc.indexBase = 0;
+    table.columns[1].unit = "uForca";
+    second.source = "somatorio{i; 0; 1; 2; dados(colForce)[i]}";
+    second.unit = "uForca";
+    const r = calculate(deserialize(serialize(doc)));
+    expect(r.get("second")).toMatchObject({ display: "30 uForca", number: 30 });
+    expect(r.get("plot")?.plot?.points.at(-1)).toEqual([1, 40]);
+  });
+
   it("mostra a célula que invalida sua coluna, mantendo as demais utilizáveis", () => {
     const { doc, table, second } = fixture();
     second.source = "dados(colDisp)[2]";
@@ -103,6 +115,44 @@ describe("tabelas da memória", () => {
     expect(calculate(doc).get(table.id)?.error).toMatch(
       /Coluna 2.*Unidade desconhecida/,
     );
+  });
+
+  it("invalida a coluna se uma medição não nula estiver abaixo da faixa numérica", () => {
+    const { doc, table } = fixture();
+    table.rows[1][1] = "1e-400";
+    let r = calculate(doc);
+    expect(r.get(table.id)?.error).toMatch(/Linha 2, coluna 2.*faixa numérica/);
+    expect(r.get("second")?.value).toBeUndefined();
+    expect(previewTablePaste("1\t1e-400", { row: 1, column: 0 }).issue)
+      .toMatch(/Linha 2, coluna 2.*faixa numérica/);
+
+    // 1e-323 exists as Number, but in mm it underflows when expressed in m.
+    table.columns[1].unit = "mm";
+    table.rows[1][1] = "1e-323";
+    r = calculate(doc);
+    expect(r.get(table.id)?.error).toMatch(/Linha 2, coluna 2.*faixa numérica/);
+    expect(r.get("second")?.value).toBeUndefined();
+    table.rows[1][1] = "0e-400";
+    expect(calculate(doc).get("second")?.display).toBe("0 mm");
+  });
+
+  it("mantém o vínculo até a causa quando a equação usa uma unidade de saída inválida", () => {
+    const { doc, second } = fixture();
+    const linked = { ...createBlock("table", 20, 240), kind: "table", mode: "result", target: second.id } as DataTable;
+    doc.blocks.push(linked);
+    second.unit = "mm";
+    const invalid = calculate(doc);
+    expect(invalid.get(second.id)?.value).toBeDefined();
+    expect(invalid.get(linked.id)?.definitionIds).toEqual(new Set([second.id]));
+    expect(invalid.get(linked.id)?.diagnostic?.cause).toMatchObject({
+      regionId: second.id,
+      message: expect.stringMatching(/força.*comprimento/),
+    });
+    expect(invalid.get(linked.id)?.table).toBeUndefined();
+    second.unit = "kN";
+    const repaired = calculate(doc).get(linked.id);
+    expect(repaired?.error).toBeUndefined();
+    expect(repaired?.table?.rows).toEqual([["10"]]);
   });
 
   it("vincula resultados por ID, preserva todas as linhas e remapeia cópias com suas origens", () => {

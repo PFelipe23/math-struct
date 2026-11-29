@@ -1739,7 +1739,10 @@ function tableScope(regions: readonly Block[], units: UnitRegistry, results?: Ma
           const problem = cellIssue(row[j]);
           if (problem) throw new Error(problem);
           const number = tableNumber(row[j])!;
-          return unit ? temperatureAt(number, unit) : finite(math.multiply(number, scale));
+          const value = unit ? temperatureAt(number, unit) : finite(math.multiply(number, scale));
+          if (number !== 0 && unit?.kind !== "absolute" && baseCoordinate(value) === 0)
+            throw new Error("O valor é menor que a faixa numérica para esta unidade.");
+          return value;
         });
         binding = { id: table.id, value: vector(elements) };
       } catch (cause) {
@@ -1757,7 +1760,7 @@ function tableScope(regions: readonly Block[], units: UnitRegistry, results?: Ma
 function linkedTable(table: DataTable, results: Map<string, Result>, units: UnitRegistry, source?: Equation) {
   const origin = source && results.get(source.id);
   const value = origin?.value;
-  if (!source || value === undefined) {
+  if (!source || value === undefined || origin?.error) {
     const report = tableResult(table.id, origin?.error
       ? "A equação vinculada contém erro."
       : "Escolha uma equação calculada para preencher a tabela.");
@@ -1782,7 +1785,9 @@ function linkedTable(table: DataTable, results: Map<string, Result>, units: Unit
     report.definitionIds.add(source.id);
     return report;
   } catch (cause) {
-    return tableResult(table.id, message(cause));
+    const report = tableResult(table.id, message(cause));
+    report.definitionIds.add(source.id);
+    return report;
   }
 }
 

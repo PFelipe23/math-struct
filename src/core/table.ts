@@ -38,16 +38,18 @@ export function remapColumnReferences(
 
 export function tableNumber(text: string) {
   const value = text.trim().replace(/^−/, "-");
-  if (!/^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(value))
-    return undefined;
+  const match = /^[+-]?(\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.exec(value);
+  if (!match) return undefined;
   const number = Number(value.replace(",", "."));
-  return Number.isFinite(number) ? number : undefined;
+  if (!Number.isFinite(number) || (number === 0 && /[1-9]/.test(match[1])))
+    return undefined;
+  return number;
 }
 
 export function cellIssue(text: string) {
   if (!text.trim()) return "Célula vazia.";
   if (text.length > MAX_CELL_LENGTH || tableNumber(text) === undefined)
-    return "Informe um número finito.";
+    return "Informe um número finito dentro da faixa numérica.";
 }
 
 export function cellAddress({ row, column }: Cell) {

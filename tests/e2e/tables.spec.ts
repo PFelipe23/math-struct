@@ -187,6 +187,14 @@ test("prévia de colagem 2 × 3 e cópia das duas últimas colunas em um editor 
   await expect(cell(page, 1, 3)).toHaveValue("3");
   await expect(cell(page, 2, 2)).toHaveValue("5");
   await expect(cell(page, 2, 3)).toHaveValue("6");
+
+  await clipboard(page, "90\t91");
+  await cell(page, 1, 2).press("Control+v");
+  await expect(preview.getByRole("button", { name: "Aplicar colagem" })).toBeEnabled();
+  await dialog(page).getByRole("button", { name: "Remover linha 1" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(cell(page, 1, 2)).toHaveValue("5");
+  await expect(cell(page, 1, 3)).toHaveValue("6");
 });
 
 test("vincula uma tabela de resultado no inspetor e copia linhas fora da janela visível", async ({
