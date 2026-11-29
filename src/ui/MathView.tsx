@@ -1,3 +1,4 @@
+import { resolveUnits } from "../core/units";
 import {
   createContext,
   createElement,
@@ -11,7 +12,9 @@ import {
 import type { MathfieldElement } from "mathlive";
 import { EditorFrame, type ActiveEditor } from "./InlineEditor";
 import { handleMathSelection } from "./mathSelection";
-import { expressionLatex, mathName, visibleGlobals } from "../core/engine";
+import { expressionLatex, mathName, visibleGlobals, type Result } from "../core/engine";
+import { MathSymbolHelp, MathSuggestions } from "./MathAssistance";
+import { useMathAssistance } from "./useMathAssistance";
 import { SymbolTools } from "./SymbolTools";
 import { DEFAULT_INDEX_BASE, type Worksheet, type MathAppearance } from "../core/model";
 import { LINEAR_FUNCTION, prettyName, statement, tree } from "../core/syntax";
@@ -81,6 +84,7 @@ export function VisualEditor({
   onNext,
   target,
   symbolDocument,
+  results,
   appearance,
   ...actions
 }: ActiveEditor & {
@@ -88,6 +92,7 @@ export function VisualEditor({
   sourceFormat?: "latex";
   appearance?: MathAppearance;
   symbolDocument?: Worksheet;
+  results: ReadonlyMap<string, Result>;
 }) {
   const host = useRef<HTMLDivElement>(null),
     field = useRef<MathfieldElement | null>(null),
@@ -121,9 +126,19 @@ export function VisualEditor({
     [globalsOpen, symbolDocument, target.id, liveDraft],
   );
   const rawLatex = useRef(sourceFormat === "latex");
+  const { names: unitNames } = resolveUnits(symbolDocument?.customUnits);
   const firstIndex = symbolDocument?.indexBase ?? DEFAULT_INDEX_BASE;
   const draft = useRef(source),
     initialLatex = useRef("");
+  const assistance = useMathAssistance({
+    mode,
+    field,
+    input: linearField,
+    doc: symbolDocument,
+    regionId: target.id,
+    results,
+    onLinear: updateLinear,
+  });
   useEffect(() => {
     if (mode !== "visual") return;
     let active = true;
@@ -145,7 +160,7 @@ export function VisualEditor({
           rawLatex.current || !draft.current
             ? draft.current
             : styledMath(
-                expressionLatex(draft.current, undefined, true),
+                expressionLatex(draft.current, undefined, true, unitNames),
                 appearance,
               );
       } catch (e) {
@@ -155,6 +170,10 @@ export function VisualEditor({
       }
       handleMathSelection(input);
       host.current.replaceChildren(input);
+      // Preserve the worksheet's unit prefix instead of MathLive's circle operator.
+      const shortcuts = { ...input.inlineShortcuts };
+      delete shortcuts["@"];
+      input.inlineShortcuts = shortcuts;
       field.current = input;
       initialLatex.current = input.getValue();
       setReady(true);
@@ -177,7 +196,7 @@ export function VisualEditor({
     if (mode === "matrix") validateMatrixDraft(cellDraft!, firstIndex);
     const s = value();
     if (s.length > 1200) throw new Error("A equação excede 1200 caracteres.");
-    if (s.trim()) tree(statement(s).body);
+    if (s.trim()) tree(statement(s).body, unitNames);
     return { source: s, sourceFormat: undefined };
   }
   function keepDraft() {
@@ -201,11 +220,12 @@ export function VisualEditor({
   }
   function toggle(next: "linear" | "visual") {
     if (mode === next) return;
+    assistance.dismiss();
     try {
       const nextSource = value();
       if (mode === "matrix" && next === "visual") validateMatrixDraft(cellDraft!, firstIndex);
       if (next === "visual" && nextSource.trim())
-        expressionLatex(nextSource, undefined, true);
+        expressionLatex(nextSource, undefined, true, unitNames);
       rawLatex.current = false;
       draft.current = nextSource;
       setLinear(nextSource);
@@ -218,11 +238,12 @@ export function VisualEditor({
     }
   }
   function changeRole(next: string) {
+    assistance.dismiss();
     // Prepare before touching editor state: an incomplete visual formula must
     // remain intact when it cannot yet be reconstructed with a new role.
     const latex =
       mode === "visual"
-        ? styledMath(expressionLatex(next, undefined, true), appearance)
+        ? styledMath(expressionLatex(next, undefined, true, unitNames), appearance)
         : undefined;
     setLinear(next);
     setLiveDraft({ source: next, sourceFormat: undefined });
@@ -254,6 +275,7 @@ export function VisualEditor({
   }
   function openMatrix() {
     try {
+      assistance.dismiss();
       updateMatrix(matrixDraftFrom(value(), true)!);
       setMode("matrix");
       setReady(false);
@@ -291,6 +313,7 @@ export function VisualEditor({
       multiline={mode === "matrix"}
       toggleNotation={() => toggle(mode === "linear" ? "visual" : "linear")}
       continueEditing={() => onNext?.(mode === "linear")}
+      onEditorKeyDown={assistance.keys}
       notice={error}
       recovery={
         <button type="button" className="text-button" onClick={keepDraft}>
@@ -300,6 +323,15 @@ export function VisualEditor({
       ready={mode !== "visual" || ready}
       tools={
         <>
+          <button
+            type="button"
+            title="Sugestões (Ctrl/⌘+Espaço)"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={assistance.open}
+            disabled={mode === "matrix"}
+          >
+            Sugestões
+          </button>
           {(["visual", "linear"] as const).map((m) => (
             <button
               key={m}
@@ -324,7 +356,9 @@ export function VisualEditor({
           <div
             className="math-host"
             ref={host}
-            onInput={() => {
+            onPointerDown={assistance.dismiss}
+            onInput={(event) => {
+              assistance.refresh(event.nativeEvent as InputEvent);
               setError("");
               const latex = field.current?.getValue() ?? "";
               try {
@@ -339,46 +373,83 @@ export function VisualEditor({
               }
             }}
           />
-          <details className="math-symbols">
-            <summary>Símbolos</summary>
-            <div className="palette">
-              {[
-                [":=", "\\coloneq"],
-                ["=", "="],
-                ["a/b", "\\frac{#?}{#?}"],
-                ["x²", "^{2}"],
-                ["√", "\\sqrt{#?}"],
-                ["π", "\\pi"],
-                ["α", "\\alpha"],
-                ["θ", "\\theta"],
-                ["xᵢ", "_{#?}"],
-              ].map(([label, latex]) => (
-                <button
-                  key={label}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    field.current?.insert(latex);
-                    field.current?.focus();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </details>
         </>
       ) : (
         <input
           ref={linearField}
           autoFocus
+          onPointerDown={assistance.dismiss}
           className="source-input"
           aria-label="Entrada linear"
           value={linear}
           maxLength={1200}
-          onChange={(e) => updateLinear(e.target.value)}
+          onChange={(e) => {
+            updateLinear(e.target.value);
+            assistance.refresh(e.nativeEvent as InputEvent);
+          }}
         />
       )}
+      {assistance.request &&
+        (assistance.request.help ? (
+          <MathSymbolHelp
+            id={assistance.listId + "-help"}
+            item={assistance.request.items[assistance.request.active]}
+            allowExample={!assistance.request.target.existingCall}
+            onClose={assistance.closeHelp}
+            onInsert={(example) =>
+              assistance.choose(
+                assistance.request!.items[assistance.request!.active],
+                example,
+              )
+            }
+          />
+        ) : (
+          <MathSuggestions
+            id={assistance.listId}
+            items={assistance.request.items}
+            active={assistance.request.active}
+            onChoose={(item) => assistance.choose(item)}
+            onHelp={() => assistance.showHelp()}
+          />
+        ))}
+      <details className="math-symbols">
+        <summary>Intervalos e somatórios</summary>
+        <p>Informe os dois primeiros termos e o limite no intervalo. Em Σ, Δ indica o passo.</p>
+        <div className="palette">
+          {[
+            [
+              "Inserir intervalo",
+              "intervalo{5; 3; -2}",
+              "\\operatorname{intervalo}\\left\\{#?;#?;#?\\right\\}",
+            ],
+            [
+              "Inserir somatório Σ",
+              "somatorio{i; 1; 1; 5; i}",
+              "\\sum_{i=#?;\\Delta=#?}^{#?}\\left(#?\\right)",
+            ],
+            ["Somar vetor", "somatorio{v}", "\\sum\\left(#?\\right)"],
+            [
+              "Preencher matriz",
+              "matriz{i; j; 2; 3; i+j}",
+              "\\operatorname{matriz}\\left\\{i;j;#?;#?;#?\\right\\}",
+            ],
+          ].map(([label, linearTemplate, latexTemplate]) => (
+            <button
+              key={label}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (mode === "visual") {
+                  field.current?.insert(latexTemplate, { selectionMode: "placeholder" });
+                  field.current?.focus();
+                } else insertToken(linearTemplate, latexTemplate);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </details>
       <details className="math-symbols">
         <summary>Condições e trechos</summary>
         <p>

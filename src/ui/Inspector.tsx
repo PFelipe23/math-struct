@@ -1,6 +1,8 @@
 import { CalculationDiagnostics } from "./CalculationDiagnostics";
 import { SymbolMeanings } from "./SymbolTools";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { resolveUnits } from "../core/units";
+import { unitSpelling, unitsByName } from "../core/syntax";
 import { manualLineBreak } from "./InlineEditor";
 import {
   ArrowUpRight,
@@ -34,6 +36,7 @@ function Field({
   onChange,
   mono = false,
   max = 1200,
+  list,
 }: {
   id?: string;
   label: string;
@@ -41,12 +44,14 @@ function Field({
   onChange: (v: string) => void;
   mono?: boolean;
   max?: number;
+  list?: string;
 }) {
   return (
     <label className="field">
       {label}
       <input
         id={id}
+        list={list}
         className={mono ? "mono" : ""}
         value={value}
         maxLength={max}
@@ -96,6 +101,7 @@ interface Props {
   onOrder: (dir: number) => void;
   onRemovePage: () => void;
   onDoc: (title: string) => void;
+  onUnits: () => void;
   onIndexBase: (base: IndexBase) => void;
   onPage: (name: string) => void;
   onEdit: () => void;
@@ -118,6 +124,7 @@ export function Inspector({
   onRemovePage,
   onDoc,
   onIndexBase,
+  onUnits,
   onPage,
   onEdit,
   onImage,
@@ -127,6 +134,8 @@ export function Inspector({
   onClose,
   onSummary,
 }: Props) {
+  const outputUnits = useId();
+  const registry = resolveUnits(doc.customUnits);
   const [investigation, setInvestigation] = useState("");
   const r = b && !pendingEquation ? results.get(b.id) : undefined;
   const input = (prop: string, value: string) =>
@@ -148,6 +157,7 @@ export function Inspector({
           <div className="panel-kicker">
             <FileText size={15} /> Documento
           </div>
+          <button type="button" className="outline wide" onClick={onUnits}>Unidades do documento</button>
           <Field
             label="Nome do arquivo"
             value={doc.title}
@@ -251,11 +261,16 @@ export function Inspector({
                 <Field
                   id="equation-output-unit"
                   label="Unidade de saída"
+                  list={outputUnits}
                   value={b.unit}
                   mono
                   onChange={(v) => input("unit", v)}
                   max={100}
                 />
+                <datalist id={outputUnits}>
+                  {[...registry.units.values()].map(({ definition, symbol }) => <option key={symbol} value={symbol}>{definition.factor} {definition.reference}</option>)}
+                  {[...unitsByName.keys()].map(name => <option key={name} value={unitSpelling(name)} />)}
+                </datalist>
                 <label className="field">
                   Algarismos
                   <select

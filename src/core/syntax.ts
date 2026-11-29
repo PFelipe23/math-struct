@@ -1,3 +1,4 @@
+import { ITERATION_FUNCTIONS, iterationIndices, type IterationName } from "./iteration";
 import { columnReference, TABLE_FUNCTION, tableColumnIdentifier } from "./table";
 import {
   thermalNames,
@@ -6,51 +7,63 @@ import {
   thermalUnit,
 } from "./temperature";
 import math, { type MathNode } from "mathjs/lib/browser/math.js";
+import { nativeFunctions } from "./nativeFunctions";
+
 import { matrixHasEmptyCells, matrixLine, matrixShape, MAX_MATRIX_SIDE } from "./matrix";
 
 export const identifier = /^[\p{L}][\p{L}\p{N}\p{M}_]*$/u;
-const units = new Set(
-  "mm cm dm m km in ft mm2 cm2 m2 mm3 cm3 m3 kg g mg N kN MN kgf tf Pa kPa MPa GPa psi s ms min h Hz rad deg K A V W kW J kJ L l mL".split(
-    " ",
+const unitGroups = [
+  ["Comprimento", "mm cm dm m km in ft"],
+  ["Área", "mm2 cm2 m2"],
+  ["Volume", "mm3 cm3 m3 L l mL"],
+  ["Massa", "kg g mg"],
+  ["Força", "N kN MN kgf tf"],
+  ["Pressão ou tensão", "Pa kPa MPa GPa psi"],
+  ["Tempo", "s ms min h"],
+  ["Frequência", "Hz"],
+  ["Ângulo", "rad deg"],
+  ["Temperatura", thermalNames.join(" ")],
+  ["Corrente elétrica", "A"],
+  ["Tensão elétrica", "V"],
+  ["Potência", "W kW"],
+  ["Energia", "J kJ"],
+];
+export const unitsByName: ReadonlyMap<string, string> = new Map(
+  unitGroups.flatMap(([dimension, names]) =>
+    names.split(" ").map((name) => [name, dimension] as const),
   ),
 );
-for (const name of thermalNames) units.add(name);
-const listed = [...units, "Δ°C", "Δ°F", "°C", "°F", "ΔK"]
-  .sort((a, b) => b.length - a.length)
-  .join("|");
-const unitTerm = `(?:${listed})(?![\\p{L}\\p{N}_])(?:\\s*\\^\\s*-?\\d+)?`;
 const numberLiteral =
   "(?<![\\p{L}\\p{N}_.])(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?";
 const compactTemperature = new RegExp(
-  `(${numberLiteral})(?=(?:Delta)?°[CF]|DeltaK(?![\\p{L}\\p{N}_]))`,
-  "gu",
+  `(${numberLiteral})(?=(?:Delta)?°[CF]|DeltaK(?![\\p{L}\\p{N}_]))`, "gu",
 );
-const quantitySuffix = new RegExp(
-  `(${numberLiteral})(?:\\s+|(?=Δ(?:°[CF]|K)|°[CF]))(${unitTerm}(?:\\s*[*/]\\s*${unitTerm})*)`,
-  "gu",
-);
-const namesOfUnits = new RegExp(
-  `(?<![\\p{L}\\p{N}_])(?:${listed})(?![\\p{L}\\p{N}_])`,
-  "gu",
-);
+function unitPatterns(extra?: ReadonlySet<string>) {
+  const names = [...unitsByName.keys(), "Δ°C", "Δ°F", "°C", "°F", "ΔK", ...(extra ?? [])];
+  const listed = names.sort((a, b) => b.length - a.length).join("|");
+  const boundary = "[\\p{L}\\p{M}\\p{N}_]";
+  const term = `(?:${listed})(?!${boundary})(?:\\s*\\^\\s*-?\\d+)?`;
+  return {
+    key: extra?.size ? JSON.stringify([...extra].sort()) : "",
+    quantitySuffix: new RegExp(`(${numberLiteral})(?:\\s+|(?=Δ(?:°[CF]|K)|°[CF]))(${term}(?:\\s*[*/]\\s*${term})*)`, "gu"),
+    namesOfUnits: new RegExp(`(?<!${boundary})(?:${listed})(?!${boundary})`, "gu"),
+  };
+}
+const standardUnitPatterns = unitPatterns();
+const customUnitPatterns = new WeakMap<ReadonlySet<string>, ReturnType<typeof unitPatterns>>();
+function patternsFor(extra?: ReadonlySet<string>) {
+  if (!extra?.size) return standardUnitPatterns;
+  let patterns = customUnitPatterns.get(extra);
+  if (!patterns) {
+    patterns = unitPatterns(extra);
+    customUnitPatterns.set(extra, patterns);
+  }
+  return patterns;
+}
 export const ROOT_FUNCTION = "raiz";
 export const LINEAR_FUNCTION = "resolverLinear";
 export const MATRIX_FUNCTIONS = ["transposta", "linha", "coluna"] as const;
-export const builtins = new Set([
-  "sin",
-  "cos",
-  "tan",
-  "abs",
-  "sqrt",
-  "exp",
-  "ln",
-  "log",
-  "min",
-  "max",
-  ROOT_FUNCTION,
-  LINEAR_FUNCTION,
-  ...MATRIX_FUNCTIONS,
-]);
+export const builtins = new Set(nativeFunctions.keys());
 export const constants = new Map([
   ["pi", Math.PI],
   ["e", Math.E],
@@ -132,30 +145,33 @@ export function unitSpelling(name: string) {
   return unit ? thermalSymbol(unit) : name;
 }
 export function isUnitName(name: string) {
-  return units.has(name);
+  return unitsByName.has(name);
 }
 const trees = new Map<string, { node: MathNode; expression: Syntax }>();
 const rootCallPrefix = /(?<![\p{L}\p{N}\p{M}_])raiz\s*\(\s*$/u;
-function lowerCases(source: string, name: string) {
+const blockNames = ["casos", ...ITERATION_FUNCTIONS] as const;
+const blockTokens = new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_@$])(${blockNames.join("|")})\\s*\\{|[{}]`, "gu");
+function lowerBlocks(source: string, aliases: ReadonlyMap<string, string>) {
   const braces: boolean[] = [];
   let invalid = false;
-  const lowered = source.replace(/(?<![\p{L}\p{N}\p{M}_@$])casos\s*\{|[{}]/gu, (token) => {
+  const lowered = source.replace(blockTokens, (token, name?: string) => {
     if (token === "}" && braces.length === 0) invalid = true;
     if (token === "}") return braces.pop() ? ")" : "}";
-    const isCase = token !== "{";
-    braces.push(isCase);
-    return isCase ? name + "(" : token;
+    braces.push(!!name);
+    return name ? aliases.get(name) + "(" : token;
   });
   if (invalid || braces.length) throw new Error("Confira as chaves da expressão.");
   return lowered;
 }
-function parsed(source: string) {
+function parsed(source: string, unitNames?: ReadonlySet<string>) {
+  const { key, quantitySuffix, namesOfUnits } = patternsFor(unitNames);
   const norm = normal(source);
   if (!norm || norm.length > 1200)
     throw new Error("A expressão deve ter entre 1 e 1.200 caracteres.");
   if (matrixHasEmptyCells(source))
     throw new Error("A matriz tem uma célula vazia. Preencha-a no editor de células.");
-  const cached = trees.get(norm);
+  const cacheKey = key ? key + "\0" + norm : norm;
+  const cached = trees.get(cacheKey);
   if (cached) return cached;
   const tagged = norm
     .replace(/≥|≤|≠|&&|\|\||[∧∨¬]/g, (op) =>
@@ -175,9 +191,15 @@ function parsed(source: string) {
   // math.js accepts only part of Unicode's identifier repertoire. Token aliases
   // let the worksheet own its naming rules without exposing parser internals.
   const aliases = new Map<string, string>();
-  let casesName = "mathstruct__cases";
-  while (tagged.includes(casesName)) casesName += "x";
-  const input = lowerCases(tagged, casesName).replace(
+  const blockAliases = new Map<string, string>();
+  const blockByAlias = new Map<string, (typeof blockNames)[number]>();
+  for (const name of blockNames) {
+    let alias = `mathstruct__${name}`;
+    while (tagged.includes(alias) || blockByAlias.has(alias)) alias += "x";
+    blockAliases.set(name, alias);
+    blockByAlias.set(alias, name);
+  }
+  const input = lowerBlocks(tagged, blockAliases).replace(
     /(?<![\p{L}\p{N}\p{M}_])[\p{L}][\p{L}\p{N}\p{M}_]*/gu,
     (name) => {
       if (/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return name;
@@ -192,8 +214,11 @@ function parsed(source: string) {
     node = math.parse(input);
     function restore(n: MathNode) {
       if (n.name && aliases.has(n.name)) n.name = aliases.get(n.name)!;
-      if (n.type === "FunctionNode" && typeof n.fn === "object" && n.fn.name === casesName)
-        n.piecewise = true;
+      if (n.type === "FunctionNode" && typeof n.fn === "object") {
+        const block = blockByAlias.get(n.fn.name);
+        if (block === "casos") n.piecewise = true;
+        else if (block) n.iteration = block;
+      }
       if (typeof n.fn === "object" && aliases.has(n.fn.name))
         n.fn.name = aliases.get(n.fn.name)!;
       formulaChildren(n).forEach(restore);
@@ -204,11 +229,11 @@ function parsed(source: string) {
   }
   if (trees.size > 2048) trees.clear();
   const formula = { node, expression: expression(node) };
-  trees.set(norm, formula);
+  trees.set(cacheKey, formula);
   return formula;
 }
-export function tree(source: string) {
-  return parsed(source).node;
+export function tree(source: string, unitNames?: ReadonlySet<string>) {
+  return parsed(source, unitNames).node;
 }
 export function formulaChildren(node: MathNode): readonly MathNode[] {
   if (node.type === "ArrayNode") return node.items!;
@@ -289,6 +314,29 @@ export function tableColumnId(node: MathNode) {
   ) return arg.name;
 }
 
+export function iterationParts(name: IterationName, args: readonly MathNode[]) {
+  const bindings = iterationIndices(name, args.length);
+  if (bindings === undefined) {
+    const signature = name === "intervalo" ? "intervalo{início; segundo; limite}"
+      : name === "matriz" ? "matriz{i; j; linhas; colunas; parcela}"
+      : "somatorio{vetor}, somatorio{i; vetor; parcela} ou somatorio{i; início; passo; limite; parcela}";
+    throw new Error(`Use ${signature}.`);
+  }
+  const indices = args.slice(0, bindings).map(node => {
+    const index = node.name ?? "";
+    if (node.type !== "SymbolNode" || !identifier.test(index) || reservedName(index))
+      throw new Error("Informe um nome de índice local, como i ou j.");
+    return index;
+  });
+  if (new Set(indices).size !== indices.length)
+    throw new Error("Use nomes diferentes para os índices de linha e coluna.");
+  return {
+    indices,
+    inputs: bindings ? args.slice(bindings, -1) : args,
+    body: bindings ? args.at(-1) : undefined,
+  };
+}
+
 export type Syntax =
   | { n: number }
   | { symbol: string }
@@ -301,6 +349,7 @@ export type Syntax =
   | { matrix: Syntax[][] }
   | { collection: Syntax; index: Syntax; column?: Syntax }
   | { op: string; args: Syntax[] }
+  | { iteration: IterationName; args: Syntax[] }
   | { call: string; args: Syntax[] };
 function expression(node: MathNode, depth = 0): Syntax {
   if (depth > 64) throw new Error("Expressão muito profunda.");
@@ -338,6 +387,10 @@ function expression(node: MathNode, depth = 0): Syntax {
   const column = tableColumnId(node);
   if (column) return { tableColumn: column };
   const args = (node.args ?? []).map((a) => expression(a, depth + 1));
+  if (node.iteration) {
+    iterationParts(node.iteration, node.args ?? []);
+    return { iteration: node.iteration, args };
+  }
   if (node.piecewise) {
     if (args.length < 3 || args.length % 2 !== 1)
       throw new Error("Informe uma condição, seu valor e uma alternativa final em casos{…}.");
@@ -374,7 +427,7 @@ export function matrixNodes(node: MathNode): MathNode[][] | undefined {
     throw new Error("Use apenas duas dimensões na matriz.");
   return rows;
 }
-export function formulaSyntax(source: string) {
+export function formulaSyntax(source: string, unitNames?: ReadonlySet<string>) {
   try {
     const s = statement(source);
     return {
@@ -383,7 +436,7 @@ export function formulaSyntax(source: string) {
       ...(s.targets ? { targets: s.targets } : {}),
       ...(s.global ? { scope: "global" as const } : {}),
       ...(s.evaluate ? { evaluate: true } : {}),
-      expression: parsed(s.body).expression,
+      expression: parsed(s.body, unitNames).expression,
     };
   } catch {
     return undefined;
@@ -414,6 +467,8 @@ function linearExpression(node: Syntax, parent = 0): string {
     return target + "[" + linearExpression(node.index) +
       (node.column ? "; " + linearExpression(node.column) : "") + "]";
   }
+  if ("iteration" in node)
+    return node.iteration + "{" + node.args.map(arg => linearExpression(arg)).join("; ") + "}";
   if ("call" in node)
     return (
       node.call +
@@ -469,7 +524,8 @@ export interface SymbolToken {
   literalUnit: boolean;
 }
 // Offsets refer to the original UTF-16 source, so role changes replace one token.
-export function symbolTokens(source: string): SymbolToken[] {
+export function symbolTokens(source: string, unitNames?: ReadonlySet<string>): SymbolToken[] {
+  const { quantitySuffix } = patternsFor(unitNames);
   const assignment = assignmentOperator.exec(source);
   const offset = assignment ? assignment.index + assignment[0].length : 0;
   const body = source.slice(offset);
@@ -500,10 +556,11 @@ export function setTokenRole(
   source: string,
   token: SymbolToken,
   role: "auto" | "variable" | "unit" | "constant",
+  unitNames?: ReadonlySet<string>,
 ) {
   if (token.call)
     throw new Error("O nome de uma chamada identifica uma função.");
-  if (role === "unit" && !isUnitName(token.name))
+  if (role === "unit" && !isUnitName(token.name) && !unitNames?.has(token.name))
     throw new Error("Unidade desconhecida: " + token.name);
   if (role === "constant" && !constants.has(token.name))
     throw new Error("Constante desconhecida: " + token.name);

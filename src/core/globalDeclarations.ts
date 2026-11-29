@@ -1,3 +1,4 @@
+import { iterationIndices } from "./iteration";
 import type { DiagnosticStep } from "./engine";
 import type { Equation } from "./model";
 import { formulaSyntax, ROOT_FUNCTION, type statement, type Syntax } from "./syntax";
@@ -56,6 +57,15 @@ function dependencies(
     if (node.column) read(node.column);
     return;
   }
+  if ("iteration" in node) {
+    const count = iterationIndices(node.iteration, node.args.length)!;
+    if (count) {
+      const indices = node.args.slice(0, count).flatMap(arg => "symbol" in arg ? [arg.symbol] : []);
+      node.args.slice(count, -1).forEach(read);
+      dependencies(node.args.at(-1)!, targets, [...params, ...indices], found);
+    } else node.args.forEach(read);
+    return;
+  }
   if ("call" in node && node.call === ROOT_FUNCTION) {
     // The first argument is a name, not an evaluated scalar.
     if (node.args.length === 5 && "symbol" in node.args[0] &&
@@ -98,11 +108,12 @@ function cycleFrom(
 
 export function circularDefinitions(
   globals: ReadonlyMap<string, Declaration>,
+  unitNames?: ReadonlySet<string>,
 ) {
   const edges = new Map<string, Set<string>>();
   for (const [name, { block, header }] of globals) {
     if (block.sourceFormat === "latex") continue;
-    const syntax = formulaSyntax(block.source);
+    const syntax = formulaSyntax(block.source, unitNames);
     if (!syntax) continue;
     const found = new Set<string>();
     dependencies(syntax.expression, globals, header.params ?? [], found);

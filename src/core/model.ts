@@ -84,12 +84,18 @@ export interface Sheet extends PageBreak {
   geometry: PaperGeometry;
   contentHeight: number;
 }
+export interface UnitDefinition {
+  symbol: string;
+  factor: number;
+  reference: string;
+}
 export interface Worksheet {
   format: "openstruct.mathstruct";
   version: typeof FORMAT_VERSION;
   documentId: string;
   title: string;
   indexBase: IndexBase;
+  customUnits?: UnitDefinition[];
   blocks: Block[];
   print: PrintSettings & { breaks: PageBreak[] };
 }

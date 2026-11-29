@@ -7,6 +7,7 @@ import {
 } from "./paper";
 import { MAX_CELL_LENGTH, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, tableColumnIdentifier } from "./table";
 import { formulaSyntax } from "./syntax";
+import { MAX_CUSTOM_UNITS, MAX_UNIT_SYMBOL, MAX_UNIT_REFERENCE, resolveUnits } from "./units";
 import {
   BODY_HEIGHT,
   BODY_WIDTH,
@@ -308,6 +309,17 @@ function readJson(input: string) {
   return obj(data);
 }
 
+function readCustomUnits(raw: unknown) {
+  if (!Array.isArray(raw) || raw.length > MAX_CUSTOM_UNITS)
+    throw new Error(`O cadastro deve ter até ${MAX_CUSTOM_UNITS} unidades.`);
+  return raw.map(entry => {
+    const row = obj(entry);
+    if (typeof row.factor !== "number" || !Number.isFinite(row.factor))
+      throw new Error("Fator de unidade inválido no arquivo.");
+    return { symbol: str(row.symbol, MAX_UNIT_SYMBOL), factor: row.factor, reference: str(row.reference, MAX_UNIT_REFERENCE) };
+  });
+}
+
 function readWorksheet(d: Record<string, unknown>): Worksheet {
   if (d.format !== "openstruct.mathstruct")
     throw new Error("Formato de arquivo incompatível com o MathStruct.");
@@ -331,6 +343,7 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
     documentId: d.documentId === undefined ? uid() : documentId(d.documentId),
     title,
     indexBase,
+    ...(d.customUnits === undefined ? {} : { customUnits: readCustomUnits(d.customUnits) }),
     blocks,
     print: { ...settings, breaks },
   };
@@ -354,12 +367,13 @@ export function deserializeRegions(input: string): RegionTransfer {
 }
 
 export function serialize(d: Worksheet) {
+  const { names } = resolveUnits(d.customUnits);
   const blocks = d.blocks.map((b) =>
     b.kind === "equation"
       ? {
           ...b,
           syntax:
-            b.sourceFormat === "latex" ? undefined : formulaSyntax(b.source),
+            b.sourceFormat === "latex" ? undefined : formulaSyntax(b.source, names),
         }
       : b,
   );
