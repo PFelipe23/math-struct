@@ -11,7 +11,7 @@ import { EditorFrame, type ActiveEditor } from "./InlineEditor";
 import { handleMathSelection } from "./mathSelection";
 import { expressionLatex } from "../core/engine";
 import { SymbolTools } from "./SymbolTools";
-import type { Worksheet, MathAppearance } from "../core/model";
+import { DEFAULT_INDEX_BASE, type Worksheet, type MathAppearance } from "../core/model";
 import { statement, tree } from "../core/syntax";
 import { fromLatex } from "../core/latex";
 
@@ -92,6 +92,7 @@ export function VisualEditor({
     sourceFormat === "latex" ? "" : source,
   );
   const rawLatex = useRef(sourceFormat === "latex");
+  const firstIndex = symbolDocument?.indexBase ?? DEFAULT_INDEX_BASE;
   const draft = useRef(source),
     initialLatex = useRef("");
   useEffect(() => {
@@ -322,6 +323,34 @@ export function VisualEditor({
                   const input = field.current;
                   input?.insert(latex, { selectionMode: "placeholder" });
                   input?.focus();
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </details>
+      <details className="math-symbols">
+        <summary>Vetores e índices</summary>
+        <p>
+          Use <code>[2 mm; 4 mm]</code> para criar um vetor e <code>v*w</code> para
+          calcular o produto escalar. O primeiro elemento nesta memória é <code>v[{firstIndex}]</code>.
+          {" "}<code>v_1</code> é um nome com subscrito literal.
+        </p>
+        {mode === "visual" && (
+          <div className="palette">
+            {[
+              ["Inserir vetor", "\\left[#?\\,;\\,#?\\right]"],
+              ["Inserir índice", "\\left[#?\\right]"],
+            ].map(([label, latex]) => (
+              <button
+                key={label}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  field.current?.insert(latex, { selectionMode: "placeholder" });
+                  field.current?.focus();
                 }}
               >
                 {label}

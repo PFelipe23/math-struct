@@ -17,6 +17,10 @@ declare module "mathjs/lib/browser/math.js" {
     args?: MathNode[];
     content?: MathNode;
     piecewise?: boolean;
+    items?: MathNode[];
+    object?: MathNode;
+    index?: { dimensions: MathNode[]; dotNotation: boolean };
+    optionalChaining?: boolean;
     toTex(options?: { parenthesis?: string; implicit?: string }): string;
     toJSON(): unknown;
   }

@@ -185,8 +185,7 @@ function parsed(source: string) {
         n.piecewise = true;
       if (typeof n.fn === "object" && aliases.has(n.fn.name))
         n.fn.name = aliases.get(n.fn.name)!;
-      n.args?.forEach(restore);
-      if (n.content) restore(n.content);
+      formulaChildren(n).forEach(restore);
     }
     restore(node);
   } catch {
@@ -199,6 +198,13 @@ function parsed(source: string) {
 }
 export function tree(source: string) {
   return parsed(source).node;
+}
+export function formulaChildren(node: MathNode): readonly MathNode[] {
+  if (node.type === "ArrayNode") return node.items!;
+  if (node.type === "AccessorNode")
+    return [node.object!, ...node.index!.dimensions];
+  if (node.content) return [node.content];
+  return node.args ?? [];
 }
 export function reservedName(name: string) {
   return (
@@ -250,6 +256,8 @@ export type Syntax =
   | { variable: string }
   | { constant: string }
   | { cases: { condition: Syntax; value: Syntax }[]; otherwise: Syntax }
+  | { vector: Syntax[] }
+  | { collection: Syntax; index: Syntax }
   | { op: string; args: Syntax[] }
   | { call: string; args: Syntax[] };
 function expression(node: MathNode, depth = 0): Syntax {
@@ -269,6 +277,19 @@ function expression(node: MathNode, depth = 0): Syntax {
         : constants.has(node.name)
           ? { constant: node.name }
           : { symbol: node.name! };
+  if (node.type === "ArrayNode") {
+    if (!node.items?.length) throw new Error("Informe ao menos um elemento do vetor.");
+    return { vector: node.items.map((item) => expression(item, depth + 1)) };
+  }
+  if (node.type === "AccessorNode") {
+    const index = node.index!;
+    if (node.optionalChaining || index.dotNotation || index.dimensions.length !== 1)
+      throw new Error("Use um único índice entre colchetes para acessar um vetor.");
+    return {
+      collection: expression(node.object!, depth + 1),
+      index: expression(index.dimensions[0], depth + 1),
+    };
+  }
   const args = (node.args ?? []).map((a) => expression(a, depth + 1));
   if (node.piecewise) {
     if (args.length < 3 || args.length % 2 !== 1)
@@ -320,6 +341,14 @@ function linearExpression(node: Syntax, parent = 0): string {
   if ("cases" in node) {
     const pieces = node.cases.flatMap(({ condition, value }) => [condition, value]);
     return "casos{" + [...pieces, node.otherwise].map((part) => linearExpression(part)).join("; ") + "}";
+  }
+  if ("vector" in node)
+    return "[" + node.vector.map((item) => linearExpression(item)).join("; ") + "]";
+  if ("collection" in node) {
+    // Bracket access binds more tightly than any operator, including powers.
+    const collection = linearExpression(node.collection, 8);
+    const target = "n" in node.collection ? "(" + collection + ")" : collection;
+    return target + "[" + linearExpression(node.index) + "]";
   }
   if ("call" in node)
     return (

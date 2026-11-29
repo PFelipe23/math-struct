@@ -55,6 +55,21 @@ No editor visual, abra **Condições e trechos** e insira um modelo com chave. P
 
 O inspetor permite escolher **Multiplicação na folha → Com ponto** ou **Sem sinal** por equação. Na impressão vale a mesma escolha. O editor usa o ponto entre fatores para tornar a expressão editável inequívoca. A escolha de apresentação e a precisão do resultado preservam a árvore e o valor usado nas contas seguintes.
 
+## Vetores e índices
+
+| Escrita | Efeito na folha |
+|---|---|
+| `v := [2 mm; 4 mm; 6 mm]` | Define um vetor. Separe os elementos com ponto e vírgula e use unidades compatíveis entre eles. |
+| `v[1]` | Na base 1, lê o primeiro elemento, **2 mm**. A expressão dentro dos colchetes deve resultar em um inteiro adimensional. |
+| `v_1 := 70` | Define um nome com subscrito literal. A expressão `v_1` continua valendo **70** independentemente de `v[1]`. |
+| `v * [1; 2; 3]` | Calcula o produto escalar de vetores com o mesmo comprimento e retorna **28 mm**. A escrita `v · [1; 2; 3]` tem o mesmo efeito. |
+
+No editor, abra **Vetores e índices** para consultar a base da memória. Em modo visual, use **Inserir vetor** para preencher as duas posições iniciais. Para acrescentar componentes, digite um ponto e vírgula dentro dos colchetes. Posicione o cursor após o nome do vetor e use **Inserir índice** para preencher o índice de acesso.
+
+Com nenhuma região selecionada, abra o **Inspetor** e escolha **Base dos índices**. Arquivos novos e antigos sem a configuração usam base 1. Na base 0, `v[0]` lê o primeiro elemento. A opção acompanha o arquivo salvo e recalcula as expressões que usam índices.
+
+Quando o fator à direita é exibido como um vetor entre colchetes, o produto mantém o ponto mesmo com a opção **Sem sinal**. Assim, o produto não se confunde com um acesso por índice.
+
 ## Consultar e escolher o papel de um símbolo
 
 O inspetor lista **Símbolos da expressão**, com o papel de cada nome e acesso à definição efetivamente usada. Distingue variável, parâmetro local, função da memória, função nativa, unidade, constante e nome ainda indisponível. Uma função conserva as origens capturadas no ponto de sua definição; se duas versões de um nome participam do resultado, ambas aparecem na consulta.
