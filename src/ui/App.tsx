@@ -44,6 +44,7 @@ import {
   ChartSpline,
 } from "lucide-react";
 import { calculate } from "../core/engine";
+import { resolveUnits } from "../core/units";
 import {
   deserialize,
   fileName,
@@ -1864,6 +1865,7 @@ export function App() {
         <TableEditor
           key={tableEditor.id}
           table={tableEditor}
+          unitRegistry={resolveUnits(doc.customUnits)}
           result={results.get(tableEditor.id)?.table}
           error={results.get(tableEditor.id)?.error}
           update={(patch, group) => updateId(tableEditor.id, patch, group)}
