@@ -1575,3 +1575,16 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
 @media (max-width: 520px) {
   .unit-settings-rows fieldset { grid-template-columns: 1fr 1fr; }
 }
+
+.table-csv { display: grid; gap: 12px; }
+.table-csv h3, .table-csv p { margin: 0; }
+.table-csv-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+}
+.table-csv-options .field { margin: 0; min-width: 130px; max-width: 250px; }
+.table-csv-options .switch { margin: 0 0 6px; }
+.csv-sample thead th { white-space: pre-wrap; }
+.csv-sample td[data-invalid] { background: #fff1f0; color: #8d2525; }

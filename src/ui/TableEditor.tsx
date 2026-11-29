@@ -7,6 +7,8 @@ import {
   type KeyboardEvent,
 } from "react";
 import { ChevronLeft, ChevronRight, ClipboardCopy, X } from "lucide-react";
+import { csvSelection, type CsvTable } from "../core/csv";
+import { TableCsv } from "./TableCsv";
 import { createTableColumn, type DataTable } from "../core/model";
 import {
   cellAddress,
@@ -23,6 +25,7 @@ import {
   type TableData,
 } from "../core/table";
 import { unitText } from "../core/engine";
+import type { UnitRegistry } from "../core/units";
 
 const firstCell = { row: 0, column: 0 };
 const excerptRows = 4;
@@ -73,6 +76,7 @@ export function TablePreview({
 
 interface Props {
   table: DataTable;
+  unitRegistry: UnitRegistry;
   result?: TableData;
   error?: string;
   update: (patch: Partial<DataTable>, group?: string) => void;
@@ -84,6 +88,7 @@ interface Props {
 
 export function TableEditor({
   table,
+  unitRegistry,
   result,
   error,
   update,
@@ -103,6 +108,7 @@ export function TableEditor({
     anchor: firstCell,
     end: firstCell,
   });
+  const [csvMode, setCsvMode] = useState<"import" | "export">();
   const [paste, setPaste] = useState<ReturnType<typeof previewTablePaste>>();
   const [feedback, setFeedback] = useState("");
   const [copyFallback, setCopyFallback] = useState<string>();
@@ -253,6 +259,21 @@ export function TableEditor({
     setFeedback("Colagem aplicada.");
   }
 
+  function importCsv({ columns, rows }: CsvTable) {
+    update({
+      rows,
+      columns: columns.map((column, i) => ({
+        ...(table.columns[i] ?? createTableColumn(i)),
+        ...column,
+      })),
+    });
+    setCsvMode(undefined);
+    pendingFocus.current = firstCell;
+    setWindowIndex(0);
+    setSelection({ anchor: firstCell, end: firstCell });
+    setFeedback("CSV importado.");
+  }
+
   function history(redo: boolean) {
     setPaste(undefined);
     setFeedback("");
@@ -282,12 +303,13 @@ export function TableEditor({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        if (paste) cancelPaste();
+        if (csvMode) setCsvMode(undefined);
+        else if (paste) cancelPaste();
         else onClose();
       }}
       onKeyDown={(e) => {
         const key = e.key.toLowerCase();
-        if (!e.ctrlKey && !e.metaKey) return;
+        if (csvMode || (!e.ctrlKey && !e.metaKey)) return;
         if (key !== "z" && key !== "y") return;
         e.preventDefault();
         history(key === "y" || e.shiftKey);
@@ -307,14 +329,53 @@ export function TableEditor({
           <X size={18} />
         </button>
       </header>
-      {error && (
+      {error && !csvMode && (
         <p className="error" aria-live="polite">
           {error}
         </p>
       )}
-      {data && (
+      {csvMode === "import" && (
+        <TableCsv
+          mode="import"
+          unitRegistry={unitRegistry}
+          onBack={() => setCsvMode(undefined)}
+          onApply={importCsv}
+        />
+      )}
+      {csvMode === "export" && data && (
+        <TableCsv
+          mode="export"
+          onBack={() => setCsvMode(undefined)}
+          data={csvSelection(data, area)}
+          area={area}
+          title={table.label || "tabela"}
+        />
+      )}
+      {data && !csvMode && (
         <>
           <div className="table-actions">
+            {editable && (
+              <button
+                type="button"
+                className="outline"
+                onClick={() => {
+                  setPaste(undefined);
+                  setCsvMode("import");
+                }}
+              >
+                Importar CSV
+              </button>
+            )}
+            <button
+              type="button"
+              className="outline"
+              onClick={() => {
+                setPaste(undefined);
+                setCsvMode("export");
+              }}
+            >
+              Exportar CSV
+            </button>
             {editable && (
               <>
                 <button
