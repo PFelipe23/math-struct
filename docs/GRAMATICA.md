@@ -135,6 +135,26 @@ Os termos do intervalo aceitam unidades compatíveis. Em `A := [10 mm²; 20 mm²
 
 O índice local existe apenas na parcela e pode ter o mesmo nome de uma variável da folha. Em `somatorio{i; 1; 1; 3; somatorio{i; 1; 1; i; i}}`, o limite da soma interna usa o `i` externo e a parcela interna usa seu próprio `i`. As dimensões da matriz são avaliadas antes de criar os índices locais `i` e `j`. Cada dimensão aceita de 1 a 20 células e os índices começam na base escolhida para a memória.
 
+## Resolver um sistema linear
+
+Use `u := resolverLinear(K; F)` para resolver `K*u = F`. Defina `K` como matriz quadrada. Defina `F` como vetor ou matriz de uma coluna, com tantos termos quantas forem as linhas de `K`. Na notação visual, abra **Sistemas lineares → Inserir sistema linear**.
+
+```text
+K := [[2 kN/m; -1 kN/m; 0 kN/m]; [-1 kN/m; 2 kN/m; -1 kN/m]; [0 kN/m; -1 kN/m; 2 kN/m]]
+F := [0 kN; 0 kN; 4 kN]
+u := resolverLinear(K; F)
+```
+
+O resultado é uma coluna com **1 m, 2 m e 3 m**. A saída em coluna pode ser multiplicada por `K` e acessada por `u[i; j]`, na base da memória. Também pode ser desmembrada em nomes com `[u1; u2; u3] := u`.
+
+Os elementos de `K` devem ter unidades compatíveis entre si, assim como os de `F`. Os dois grupos podem ter dimensões diferentes. O motor converte os valores a uma base coerente e devolve a solução com dimensão **unidade de F dividida pela de K**, em unidades do SI. Use **Unidade de saída** para exibir outra escala compatível. O resíduo conserva a unidade do primeiro termo de `F`. Temperaturas absolutas não entram no sistema, mas variações de temperatura são aceitas.
+
+A **fatoração LU com pivoteamento parcial** troca linhas para usar o maior pivô em módulo na coluna corrente. O motor muda a escala por potências de dois antes de fatorar. Um pivô que não supera `n · ε · max|K[i,j]|`, com a escala aplicada aos dois lados da comparação e `ε = Number.EPSILON`, é tratado como numericamente nulo.
+
+O inspetor mostra o vetor `r = K*u − F`, recalculado com os dados originais e a solução efetivamente armazenada, e a norma `‖r‖∞`, o maior módulo dos seus elementos. Também informa o resíduo relativo escalonado `‖r‖∞ / (‖K‖∞·‖u‖∞ + ‖F‖∞)`. Na matriz, a norma infinita é a maior soma de módulos em uma linha. Se o numerador e o denominador forem zero, o indicador é zero. [Referência para o resíduo escalonado](https://nhigham.com/wp-content/uploads/2023/08/cohi99c.pdf)
+
+O condicionamento é informado por `rcond∞ ≈ 1 / (‖K‖∞·‖K⁻¹‖∞)`. O motor estima a norma do inverso resolvendo os vetores da identidade com a mesma fatoração, sem formar uma matriz inversa. A identidade dá 1. Valores abaixo de `√ε ≈ 1,49×10⁻⁸` disparam um alerta de sensibilidade, mas mantêm a solução. Um resíduo pequeno, nesse caso, não elimina a sensibilidade. Se a matriz for numericamente singular, o motor não publica uma solução e invalida as contas que usam aquele resultado. O método, o indicador e as normas do resíduo também aparecem na prévia de impressão. [Definição de rcond na documentação LAPACK](https://www.netlib.org/lapack/explore-html/d4/daf/group__gecon_ga4f9b830e19e12c7f082ddb497a57af18.html)
+
 ## Consultar e escolher o papel de um símbolo
 
 O inspetor lista **Símbolos da expressão**, com o papel de cada nome e acesso à definição efetivamente usada. Distingue variável, parâmetro local, função da memória, função nativa, unidade, constante e nome ainda indisponível. Uma função conserva as origens capturadas no ponto de sua definição; se duas versões de um nome participam do resultado, ambas aparecem na consulta.

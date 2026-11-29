@@ -5,6 +5,7 @@ declare module "mathjs/lib/browser/math.js" {
     dimensions: number[];
     toNumber(unit?: string): number;
     formatUnits(): string;
+    toSI(): Unit;
     equalBase(other: Unit): boolean;
   }
   export type Scalar = number | Unit;

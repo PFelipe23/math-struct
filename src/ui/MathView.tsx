@@ -14,7 +14,7 @@ import { handleMathSelection } from "./mathSelection";
 import { expressionLatex, mathName, visibleGlobals } from "../core/engine";
 import { SymbolTools } from "./SymbolTools";
 import { DEFAULT_INDEX_BASE, type Worksheet, type MathAppearance } from "../core/model";
-import { prettyName, statement, tree } from "../core/syntax";
+import { LINEAR_FUNCTION, prettyName, statement, tree } from "../core/syntax";
 import { fromLatex } from "../core/latex";
 import {
   matrixDraftFrom,
@@ -550,6 +550,26 @@ export function VisualEditor({
             ) : <div>Nenhuma global disponível nesta posição.</div>}
           </>
         )}
+      </details>
+      <details className="math-symbols">
+        <summary>Sistemas lineares</summary>
+        <p>Use <code>{LINEAR_FUNCTION}(K; F)</code> com uma matriz quadrada e um vetor ou coluna.</p>
+        <div className="palette">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (mode === "visual") {
+                field.current?.insert("\\operatorname{" + LINEAR_FUNCTION + "}\\left(#?\\,;\\,#?\\right)", {
+                  selectionMode: "placeholder",
+                });
+                field.current?.focus();
+              } else insertToken(LINEAR_FUNCTION + "()", "", true);
+            }}
+          >
+            Inserir sistema linear
+          </button>
+        </div>
       </details>
       <SymbolTools
         source={liveDraft.sourceFormat ? "" : liveDraft.source}

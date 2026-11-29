@@ -36,6 +36,7 @@ import { branchLabel, texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
 import { MathView, PrintMath, VisualEditor } from "./MathView";
 import { RootReportView } from "./RootReport";
+import { LinearSystemReportView } from "./LinearSystemReport";
 import {
   TextEditor,
   textRange,
@@ -140,6 +141,9 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
       )}
       {!r?.error && r?.roots?.map((report, i) => (
         <RootReportView key={i} report={report} presentation={printing ? "print" : "sheet"} />
+      ))}
+      {!r?.error && r?.systems?.map((report, i) => (
+        <LinearSystemReportView key={i} report={report} presentation={printing ? "print" : "sheet"} />
       ))}
       {r?.substitution && (
         <div className="substituted">
