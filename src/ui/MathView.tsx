@@ -413,6 +413,44 @@ export function VisualEditor({
           />
         ))}
       <details className="math-symbols">
+        <summary>Intervalos e somatórios</summary>
+        <p>Informe os dois primeiros termos e o limite no intervalo. Em Σ, Δ indica o passo.</p>
+        <div className="palette">
+          {[
+            [
+              "Inserir intervalo",
+              "intervalo{5; 3; -2}",
+              "\\operatorname{intervalo}\\left\\{#?;#?;#?\\right\\}",
+            ],
+            [
+              "Inserir somatório Σ",
+              "somatorio{i; 1; 1; 5; i}",
+              "\\sum_{i=#?;\\Delta=#?}^{#?}\\left(#?\\right)",
+            ],
+            ["Somar vetor", "somatorio{v}", "\\sum\\left(#?\\right)"],
+            [
+              "Preencher matriz",
+              "matriz{i; j; 2; 3; i+j}",
+              "\\operatorname{matriz}\\left\\{i;j;#?;#?;#?\\right\\}",
+            ],
+          ].map(([label, linearTemplate, latexTemplate]) => (
+            <button
+              key={label}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (mode === "visual") {
+                  field.current?.insert(latexTemplate, { selectionMode: "placeholder" });
+                  field.current?.focus();
+                } else insertToken(linearTemplate, latexTemplate);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </details>
+      <details className="math-symbols">
         <summary>Condições e trechos</summary>
         <p>
           Na entrada linear, use <code>casos{"{x <= 3; 2*x; 6}"}</code>.

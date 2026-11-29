@@ -116,6 +116,25 @@ Cada matriz precisa ser retangular, ter células preenchidas e usar grandezas da
 
 A atribuição conjunta com `:=` aceita um vetor, uma linha ou uma coluna com exatamente a quantidade de nomes distintos à esquerda. Os valores são lidos na ordem dos elementos e só são publicados depois da validação. Se a forma for incompatível, as definições anteriores não são modificadas.
 
+## Intervalos e somatórios
+
+Abra **Intervalos e somatórios** no editor. O botão **Inserir somatório Σ** abre o índice, o início, o limite, o passo `Δ` e a parcela na notação visual. Na entrada linear, use chaves para os operadores desta seção. Os parênteses continuam disponíveis para chamadas de funções da folha.
+
+| Escrita na entrada linear | Efeito |
+|---|---|
+| `v := intervalo{5; 3; -2}` | Materializa o vetor `[5; 3; 1; -1]`. O passo é `3 − 5 = −2`. |
+| `somatorio{A}` | Soma todas as parcelas do vetor `A`. |
+| `somatorio{i; 1; 1; 5; A[i]}` | Soma as parcelas `A[i]` usando início 1, passo 1 e limite 5. |
+| `somatorio{i; 5; -1; 1; A[i]}` | Percorre o mesmo vetor em ordem inversa, na base 1. |
+| `somatorio{i; intervalo{1; 2; 5}; A[i]}` | Usa os elementos do intervalo como valores de `i`. |
+| `M := matriz{i; j; 2; 3; i+j}` | Preenche uma matriz de duas linhas e três colunas. Na base 1, `M[2; 3]` vale 5. |
+
+O primeiro termo sempre entra no intervalo. A sequência cresce ou decresce conforme o sinal do passo. O limite entra quando a sequência o alcança na precisão do cálculo. Se o último passo ultrapassaria o limite, a sequência termina na parcela anterior. O passo deve ser diferente de zero e apontar para o limite. Cada intervalo tem até 1.000 termos, e iterações grandes ou aninhadas também respeitam o limite de complexidade da expressão.
+
+Os termos do intervalo aceitam unidades compatíveis. Em `A := [10 mm²; 20 mm²; 30 mm²; 40 mm²; 50 mm²]`, as somas acima valem **150 mm²**. As parcelas de cada soma precisam ter dimensões compatíveis. As unidades personalizadas da memória continuam disponíveis dentro das parcelas. O somatório compensa os erros de arredondamento da acumulação, o que ajuda quando parcelas de sinais opostos se cancelam. O diagnóstico indica o passo inválido ou a parcela que falhou.
+
+O índice local existe apenas na parcela e pode ter o mesmo nome de uma variável da folha. Em `somatorio{i; 1; 1; 3; somatorio{i; 1; 1; i; i}}`, o limite da soma interna usa o `i` externo e a parcela interna usa seu próprio `i`. As dimensões da matriz são avaliadas antes de criar os índices locais `i` e `j`. Cada dimensão aceita de 1 a 20 células e os índices começam na base escolhida para a memória.
+
 ## Resolver um sistema linear
 
 Use `u := resolverLinear(K; F)` para resolver `K*u = F`. Defina `K` como matriz quadrada. Defina `F` como vetor ou matriz de uma coluna, com tantos termos quantas forem as linhas de `K`. Na notação visual, abra **Sistemas lineares → Inserir sistema linear**.

@@ -3,6 +3,7 @@ declare module "mathjs/lib/browser/math.js" {
     isUnit: true;
     value: number;
     dimensions: number[];
+    clone(): Unit;
     toNumber(unit?: string): number;
     formatUnits(): string;
     toSI(): Unit;
@@ -18,6 +19,7 @@ declare module "mathjs/lib/browser/math.js" {
     args?: MathNode[];
     content?: MathNode;
     piecewise?: boolean;
+    iteration?: import("./iteration").IterationName;
     items?: MathNode[];
     object?: MathNode;
     index?: { dimensions: MathNode[]; dotNotation: boolean };

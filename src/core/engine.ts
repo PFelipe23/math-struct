@@ -16,11 +16,14 @@ import {
 } from "./temperature";
 import type { Block, Equation, IndexBase, Plot, Worksheet } from "./model";
 import { DEFAULT_INDEX_BASE, ordered } from "./model";
+import { rangeLength, type IterationName } from "./iteration";
 import { fromLatex } from "./latex";
 import { dimensionText, resolveUnits, standardUnit, unitScale, type UnitRegistry } from "./units";
 import { bisect, type RootReport } from "./root";
 import { circularDefinitions, type Declaration } from "./globalDeclarations";
-import { matrix, matrixLine, matrixProduct, transpose, type Matrix } from "./matrix";
+import {
+  matrix, matrixLine, matrixProduct, transpose, MAX_MATRIX_SIDE, type Matrix,
+} from "./matrix";
 import { linearResidual, solveLinearSystem, type LinearSystemReport } from "./linearSystem";
 
 import {
@@ -39,6 +42,7 @@ import {
   LINEAR_FUNCTION,
   MATRIX_FUNCTIONS,
   matrixNodes,
+  iterationParts,
   unitSpelling,
   statement,
   tree,
@@ -168,7 +172,7 @@ function atNode<T>(site: EvaluationSite, node: MathNode, evaluate: () => T): T {
       error.global && error.definitionId === origin.id;
     for (let step = cause; origin && step && !circular; step = step.cause)
       circular = step.regionId === origin.id;
-    const call = typeof node.fn === "object" ? node.fn.name : undefined;
+    const call = node.iteration ?? (typeof node.fn === "object" ? node.fn.name : undefined);
     const argument = call && builtins.has(call) && node.args?.length === 1;
     const focus = argument ? node.args![0] : node;
     throw new TracedError(
@@ -756,6 +760,138 @@ function solveWorksheetRoot(
     throw new Error("A precisão numérica impediu atingir a tolerância em x. A estimativa não foi usada como resultado.");
   return at(search.estimate.x);
 }
+function makeRange(first: Quantity, step: Quantity, limit: Quantity, stepFromSecond = false) {
+  const stepMatches = isTemperature(first)
+    ? isTemperature(step) && step.kind === "difference"
+    : compatibleQuantity(first, step);
+  if (!stepMatches)
+    throw new Error("O passo precisa ter a dimensão dos extremos. Para temperaturas use uma variação (Δ).");
+  const { count, reachesLimit } = rangeLength(
+    baseCoordinate(first), baseCoordinate(step), baseCoordinate(limit), stepFromSecond,
+  );
+  return {
+    count,
+    at(position: number) {
+      if (position === 0) return first;
+      if (reachesLimit && position === count - 1) return limit;
+      const displacement = finite(operate("*", [position, step]));
+      return finite(operate("+", [first, displacement]));
+    },
+  };
+}
+
+function evaluateIteration(
+  name: IterationName,
+  parts: ReturnType<typeof iterationParts>,
+  evaluate: (node: MathNode, bindings: Scope) => Value,
+  scope: Scope,
+  budget: { left: number },
+  indexBase: IndexBase,
+  site: EvaluationSite,
+): Value {
+  const { indices, inputs, body } = parts;
+  const local = body ? copyScope(scope) : scope;
+  const readScalar = (node: MathNode) => scalar(evaluate(node, scope));
+  function spend(count: number) {
+    budget.left -= count;
+    if (budget.left < 0) throw new Error("A iteração excede o limite de complexidade.");
+  }
+  function sum(count: number, term: (position: number) => Quantity) {
+    spend(count);
+    const first = term(0);
+    if (count === 1) return first;
+    const focus = body ?? inputs[0];
+    let total = baseCoordinate(first), correction = 0;
+    for (let position = 1; position < count; position++) {
+      const value = term(position);
+      atNode(site, focus, () => {
+        if (!compatibleQuantity(first, value))
+          throw new Error(`A parcela ${position + 1} tem dimensão incompatível com a primeira parcela do somatório.`);
+        if (isTemperature(first) && first.kind === "absolute")
+          throw new Error("Não é possível somar duas temperaturas absolutas. Some uma variação a uma temperatura.");
+        const addend = baseCoordinate(value);
+        const next = total + addend;
+        if (!Number.isFinite(next))
+          throw new Error("O somatório ultrapassou a faixa numérica.");
+        // Neumaier compensation recovers rounding losses even when a large
+        // addend cancels the running total and only the small terms remain.
+        correction += Math.abs(total) >= Math.abs(addend)
+          ? (total - next) + addend
+          : (addend - next) + total;
+        total = next;
+      });
+    }
+    return atNode(site, focus, () => {
+      const value = total + correction;
+      if (isTemperature(first)) return thermalValue(value, first);
+      if (!isUnit(first)) return finite(value);
+      // Unit.value already holds the base coordinate, independently of the
+      // display unit that the first term contributes to the sum.
+      const quantity = first.clone();
+      quantity.value = value;
+      return finite(quantity);
+    });
+  }
+  function bind(position: number, value: Quantity) {
+    local.set(indices[position], { id: "", value });
+  }
+  if (name === "matriz") {
+    const cell = body!;
+    const size = (node: MathNode, label: string) => atNode(site, node, () => {
+      const value = readScalar(node);
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_MATRIX_SIDE)
+        throw new Error(`O número de ${label} deve ser um inteiro de 1 a ${MAX_MATRIX_SIDE}.`);
+      return value;
+    });
+    const height = size(inputs[0], "linhas");
+    const width = size(inputs[1], "colunas");
+    spend(height * width);
+    const rows = Array.from({ length: height }, (_, row) => {
+      bind(0, row + indexBase);
+      return Array.from({ length: width }, (_, column) => {
+        bind(1, column + indexBase);
+        return atNode(site, cell, () => scalar(evaluate(cell, local)));
+      });
+    });
+    return atNode(site, cell, () => matrixQuantities(rows, indexBase));
+  }
+  if (inputs.length === 1) {
+    const values = atNode(site, inputs[0], () => {
+      const value = evaluate(inputs[0], scope);
+      if (!isVector(value)) throw new Error("O somatório precisa de um vetor ou intervalo.");
+      return value.elements;
+    });
+    return sum(values.length, (position) => {
+      if (!body) return values[position];
+      bind(0, values[position]);
+      return atNode(site, body, () => scalar(evaluate(body, local)));
+    });
+  }
+  const first = atNode(site, inputs[0], () => readScalar(inputs[0]));
+  const second = atNode(site, inputs[1], () => readScalar(inputs[1]));
+  const limit = atNode(site, inputs[2], () => {
+    const value = readScalar(inputs[2]);
+    if (!compatibleQuantity(first, value)) throw new Error("Os extremos do intervalo precisam ter dimensões compatíveis.");
+    return value;
+  });
+  const range = atNode(site, inputs[1], () => {
+    if (name !== "intervalo") return makeRange(first, second, limit);
+    if (!compatibleQuantity(first, second))
+      throw new Error("Os dois primeiros termos do intervalo precisam ter dimensões compatíveis.");
+    return makeRange(first, finite(operate("-", [second, first])), limit, true);
+  });
+  if (!body) {
+    spend(range.count);
+    return atNode(site, inputs[1], () =>
+      vector(Array.from({ length: range.count }, (_, position) => range.at(position))),
+    );
+  }
+  return sum(range.count, (position) => {
+    bind(0, atNode(site, inputs[1], () => range.at(position)));
+    return atNode(site, body, () => scalar(evaluate(body, local)));
+  });
+}
+
 function visit(
   node: MathNode,
   scope: Scope,
@@ -841,6 +977,15 @@ function visit(
     }
     if (node.type === "FunctionNode" && typeof node.fn === "object") {
       const name = node.fn.name;
+      if (node.iteration) {
+        recordSymbol(refs, { name: node.iteration, role: "builtin" });
+        return evaluateIteration(
+          node.iteration,
+          iterationParts(node.iteration, node.args ?? []),
+          (part, bindings) => visit(part, bindings, refs, budget, indexBase, site, depth + 1),
+          scope, budget, indexBase, site,
+        );
+      }
       if (name === ROOT_FUNCTION) {
         recordSymbol(refs, { name, role: "builtin" });
         const target = rootTarget(node.args!);
@@ -919,6 +1064,18 @@ function references(
       });
     else if (n.type === "FunctionNode" && typeof n.fn === "object") {
       const name = n.fn.name;
+      if (n.iteration) {
+        const iteration = iterationParts(n.iteration, n.args ?? []);
+        recordSymbol(refs, { name: n.iteration, role: "builtin" });
+        for (const input of iteration.inputs)
+          references(input, scope, params, refs, site, depth + 1, deferred);
+        if (iteration.body) {
+          const local = copyScope(scope);
+          for (const index of iteration.indices) local.set(index, { id: "" });
+          references(iteration.body, local, [...params, ...iteration.indices], refs, site, depth + 1, deferred);
+        }
+        return;
+      }
       if (n.piecewise) {
         for (const c of n.args!)
           references(c, scope, params, refs, site, depth + 1, true);
@@ -994,6 +1151,16 @@ export function tex(
   printBreaks = false,
   focus?: { node: MathNode; operator: boolean },
 ): string {
+  let localIndices = new Set<string>();
+  function boundBody(body: MathNode, indices: readonly string[]) {
+    const prior = localIndices;
+    localIndices = new Set([...prior, ...indices]);
+    try {
+      return write(body);
+    } finally {
+      localIndices = prior;
+    }
+  }
   function write(n: MathNode, parent = 0, atLine = false): string {
     const fragment = render(n, parent, atLine);
     return n === focus?.node &&
@@ -1013,7 +1180,8 @@ export function tex(
         forcedVariable = token.startsWith("v__"),
         forcedUnit = token.startsWith("u__");
       const name = forcedVariable || forcedUnit ? token.slice(3) : token;
-      const b = scope?.get(name);
+      const local = localIndices.has(name);
+      const b = local ? undefined : scope?.get(name);
       if (replacing && !forcedUnit && b?.value !== undefined) {
         if (isVector(b.value))
           return texVector(b.value.elements.map((element) => {
@@ -1029,7 +1197,8 @@ export function tex(
         return "\\left(" + texValue(v.n, v.u, 9) + "\\right)";
       }
       const unit =
-        forcedUnit || (!forcedVariable && scope && (isUnitName(name) || scope.units?.names.has(name)) && !b);
+        forcedUnit || (!forcedVariable && !local && scope && !b &&
+          (isUnitName(name) || scope.units?.names.has(name)));
       const out = unit ? texUnit(name) : mathName(name);
       if (!semantic || (!forcedUnit && !forcedVariable)) return out;
       const role = forcedUnit ? "unit" : "variable";
@@ -1059,6 +1228,19 @@ export function tex(
     }
     if (n.type === "FunctionNode" && typeof n.fn === "object") {
       const name = n.fn.name;
+      if (n.iteration) {
+        const iteration = iterationParts(n.iteration, args);
+        const indices = iteration.indices.map(mathName);
+        const inputs = iteration.inputs.map((input) => write(input));
+        const body = iteration.body ? boundBody(iteration.body, iteration.indices) : undefined;
+        if (n.iteration === "somatorio") {
+          const bounds = !body ? "" : inputs.length === 1
+            ? `_{${indices[0]}\\in ${inputs[0]}}`
+            : `_{${indices[0]}=${inputs[0]};\\,\\Delta=${inputs[1]}}^{${inputs[2]}}`;
+          return `\\sum${bounds}\\left(${body ?? inputs[0]}\\right)`;
+        }
+        return `\\operatorname{${n.iteration}}\\left\\{${[...indices, ...inputs, ...(body ? [body] : [])].join("\\,;\\,")}\\right\\}`;
+      }
       if (name === "sqrt" && args.length === 1)
         return "\\sqrt{" + write(args[0]) + "}";
       const label = builtins.has(name)
