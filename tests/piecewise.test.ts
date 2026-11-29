@@ -63,6 +63,29 @@ describe("condições e funções por trechos", () => {
     expect(r.get("7")?.number).toBe(1);
   });
 
+  it("diagnostica referências inválidas somente se o cálculo chegar até elas", () => {
+    const doc = memory(
+      "f(x) := 2*x",
+      "g(x) := casos{x <= 0; 8; f}",
+      "g(0)", "g(1)",
+      "h(x) := casos{x <= 0; 8; @desconhecida}",
+      "h(0)", "h(1)",
+    );
+    const plot: Plot = {
+      ...createBlock("plot", 24, 800), kind: "plot", id: "xy",
+      expression: "casos{x <= 0; 8; @desconhecida}", variable: "x",
+      start: "-1", end: "1", xUnit: "", yUnit: "",
+    };
+    doc.blocks.push(plot);
+    const r = calculate(doc);
+    expect(r.get("2")?.number).toBe(8);
+    expect(r.get("3")?.diagnostic?.cause?.message).toMatch(/argumentos de f/);
+    expect(r.get("5")?.number).toBe(8);
+    expect(r.get("6")?.diagnostic?.cause?.message).toMatch(/Unidade desconhecida/);
+    expect(r.get("xy")?.plot?.points[40]).toEqual([0, 8]);
+    expect(r.get("xy")?.plot?.points[80]).toBeNull();
+  });
+
   it("mantém casos aninhados e decimais no LaTeX e no arquivo e preserva o nome casos", () => {
     const sources = [
       "casos(x) := x+1",
@@ -85,5 +108,7 @@ describe("condições e funções por trechos", () => {
     expect(() => expressionLatex("casos{x > 0; 1}")).toThrow(/alternativa/);
     expect(fromLatex("\\begin{cases}2 & 1\\le1\\\\ 5 & \\text{senão}\\end{cases}", true))
       .toBe("casos{1 <= 1; 2; 5}");
+    expect(fromLatex("3\\begin{cases}2 & 1\\le1\\\\ 5 & \\text{senão}\\end{cases}", true))
+      .toBe("3 * casos{1 <= 1; 2; 5}");
   });
 });

@@ -53,7 +53,7 @@ function unitKey(name: string) {
   return name === "tf" ? "kgf" : name.replace(/^([cm]*m)([23])$/, "$1^$2");
 }
 function ordinaryUnit(name: string): Unit {
-  if (!isUnitName(name)) throw new Error(`Unidade desconhecida: ${name}.`);
+  if (!isUnitName(name)) throw new InvalidBinding(`Unidade desconhecida: ${name}.`);
   return math.unit(name === "tf" ? 1000 : 1, unitKey(name));
 }
 function unitQuantity(name: string): Value {
@@ -466,7 +466,7 @@ function symbol(name: string, scope: Scope, refs: DefinitionReferences): Value {
         binding.diagnostic,
       );
     if (binding.value === undefined)
-      throw new Error(`Informe os argumentos de ${name}.`);
+      throw new InvalidBinding(`Informe os argumentos de ${name}.`);
     return binding.value;
   }
   if (!explicit && constants.has(name)) {

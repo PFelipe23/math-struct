@@ -70,6 +70,7 @@ test("preenche a chave no editor visual, alterna a notação e reabre memória e
   const math = block.locator("math-field");
   await expect(math).toBeFocused();
   await math.press("Control+a");
+  await math.press("3");
   const help = block.locator("details").filter({ hasText: "Condições e trechos" });
   await help.locator("summary").click();
   await help.getByRole("button", { name: "Inserir função por trechos", exact: true }).click();
@@ -85,18 +86,18 @@ test("preenche a chave no editor visual, alterna a notação e reabre memória e
   expect(latex).toContain("\\begin{cases}");
   await math.press("Alt+m");
   const linear = block.getByRole("textbox", { name: "Entrada linear" });
-  await expect(linear).toHaveValue("casos{1 <= 1; 2; 5}");
+  await expect(linear).toHaveValue("3 * casos{1 <= 1; 2; 5}");
   await linear.press("Control+Enter");
-  await expect(result(page, "template")).toHaveAttribute("aria-label", / = 2$/);
+  await expect(result(page, "template")).toHaveAttribute("aria-label", / = 6$/);
 
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "Salvar", exact: true }).click();
   const written = await readFile((await (await pending).path())!, "utf8");
   const file = JSON.parse(written);
   expect(file.blocks.find((b: Equation) => b.id === "template")?.syntax)
-    .toEqual(formulaSyntax("casos{1 <= 1; 2; 5}"));
+    .toEqual(formulaSyntax("3 * casos{1 <= 1; 2; 5}"));
   await open(page, written);
-  await expect(result(page, "template")).toHaveAttribute("aria-label", / = 2$/);
+  await expect(result(page, "template")).toHaveAttribute("aria-label", / = 6$/);
   await page.getByRole("button", { name: "Exportar PDF", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Prévia de impressão" });
   await expect(dialog.locator('[data-region="law"] .print-math mtable')).toHaveCount(1);

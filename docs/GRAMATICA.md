@@ -31,7 +31,7 @@ Use `:=` para atribuir e `==` ou um `=` entre operandos para comparar. A notaç�
 
 Escreva `f(x) := casos{x <= 3; 2*x; 6}` para obter `2*x` até 3, inclusive, e 6 acima do limite. Cada par contém uma condição seguida do valor de seu trecho. O último valor é a alternativa obrigatória. O motor testa as condições em ordem e avalia apenas o valor selecionado. Para acrescentar outra condição, insira outro par antes do último valor.
 
-As comparações `==`, `!=`, `<`, `<=`, `>` e `>=` devolvem 1 ou 0. As duas grandezas comparadas devem ter a mesma dimensão. Em um limite, `<=` e `>=` incluem a igualdade. Use `&&` para E, `||` para OU e `not` para negar. A ordem de precedência passa por potências, operadores prefixos, produtos, somas, comparações, E e OU. Para negar a comparação inteira, escreva `not (x > 0)`. Zero é falso e valores adimensionais diferentes de zero são verdadeiros.
+As comparações `==`, `!=`, `<`, `<=`, `>` e `>=` devolvem 1 ou 0. As duas grandezas comparadas devem ter a mesma dimensão. Em um limite, `<=` e `>=` incluem a igualdade, com a tolerância numérica de math.js. Use `&&` para E, `||` para OU e `not` para negar. A ordem de precedência passa por potências, operadores prefixos, produtos, somas, comparações, E e OU. Para negar a comparação inteira, escreva `not (x > 0)`. Zero é falso e valores adimensionais diferentes de zero são verdadeiros.
 
 O lado direito de E só é avaliado quando o esquerdo é verdadeiro. O lado direito de OU só é avaliado quando o esquerdo é falso. Assim, `casos{x != 0 && 1/x > 0; 7; 9}` vale 9 em zero.
 
@@ -44,7 +44,7 @@ No editor visual, abra **Condições e trechos** e insira um modelo com chave. P
 | `(-2)^2` e `-(2^2)` | A potência tem prioridade sobre o sinal unário. Os resultados são **4** e **−4**. |
 | `2^3^2` e `(2^3)^2` | Potências se associam à direita. Os resultados são **512** e **64**. |
 | `48/4/3` e `1/(2/(3+1))` | Divisões explícitas seguidas se associam à esquerda. O segundo exemplo forma uma fração aninhada. |
-| `2 + 3*4` | Produtos e divisões explícitos precedem somas e subtrações. A igualdade tem a menor precedência. |
+| `2 + 3*4` | Produtos e divisões explícitos precedem somas e subtrações, que por sua vez precedem as comparações. |
 | `2*x`, `2 x`, `2(x+1)` | São produtos. `qL` é um nome único. `f(x)` é uma chamada de função. |
 | `a/(b*c)` e `(a/b)*c` | Use parênteses para escolher o denominador quando combinar divisão e justaposição. A multiplicação implícita segue a precedência de math.js. |
 | `α` e `alpha`, `ω_d` e `omega_d` | Cada par identifica o mesmo nome. Maiúsculas e minúsculas distinguem nomes. |

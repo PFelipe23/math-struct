@@ -134,7 +134,7 @@ export function fromLatex(latex: string, semantic = false): string {
       throw new Error("Preencha o espaço vazio da fórmula.");
     if (cmd === "begin") {
       const environment = group(depth);
-      if (environment === "cases") return readCases(depth);
+      if (environment === "cases") return " " + readCases(depth);
       throw new Error("Ambiente LaTeX ainda não suportado: " + environment + ".");
     }
     if (cmd === "htmlData") {
