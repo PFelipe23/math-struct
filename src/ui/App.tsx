@@ -1,3 +1,4 @@
+import { UnitSettings } from "./UnitSettings";
 import { flushSync } from "react-dom";
 import {
   useEffect,
@@ -116,7 +117,7 @@ import {
 import { useDocument } from "./useDocument";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
-type Modal = "help" | "examples" | "replace" | null;
+type Modal = "help" | "examples" | "replace" | "units" | null;
 const instruments = [
   { kind: "equation", name: "Equação", Icon: SquareFunction },
   { kind: "text", name: "Texto", Icon: Type },
@@ -255,8 +256,8 @@ export function App() {
     [free, viewBlocks],
   );
   const results = useMemo(
-    () => calculate({ blocks, indexBase: doc.indexBase }),
-    [blocks, doc.indexBase],
+    () => calculate({ blocks, indexBase: doc.indexBase, customUnits: doc.customUnits }),
+    [blocks, doc.indexBase, doc.customUnits],
   );
   const errors = [...results.values()].filter((r) => r.error).length;
   const stage = useRef<HTMLDivElement>(null),
@@ -911,6 +912,11 @@ export function App() {
       media.removeEventListener("change", changed);
     };
   }, []);
+  function openUnits() {
+    if (!commitEditor()) return;
+    setFileMenu(false);
+    setModal("units");
+  }
   function print() {
     if (!commitEditor()) return;
     setFileMenu(false);
@@ -1257,6 +1263,7 @@ export function App() {
                 <BookOpen />
                 Abrir exemplo…
               </button>
+              <button onClick={openUnits}>Unidades do documento…</button>
               <button onClick={print}>
                 <Printer />
                 Imprimir / PDF
@@ -1767,6 +1774,7 @@ export function App() {
             onOrder={orderPage}
             onRemovePage={removePage}
             onDoc={(title) => edit((d) => ({ ...d, title }), "document-title")}
+            onUnits={openUnits}
             onIndexBase={(indexBase) => edit((d) => ({ ...d, indexBase }))}
             onPage={renamePage}
             onEdit={() => selected && openEditor(selected.id)}
@@ -1861,7 +1869,7 @@ export function App() {
                 ? "Ajuda"
                 : modal === "examples"
                   ? "Exemplos"
-                  : "Trocar documento"
+                  : modal === "units" ? "Unidades do documento" : "Trocar documento"
             }
             className="dialog"
           >
@@ -1871,13 +1879,18 @@ export function App() {
                   ? "Atalhos e ajuda"
                   : modal === "examples"
                     ? "Folhas de exemplo"
-                    : "Trocar de documento?"}
+                    : modal === "units" ? "Unidades do documento" : "Trocar de documento?"}
               </h2>
               <button aria-label="Fechar" onClick={() => setModal(null)}>
                 <X size={18} />
               </button>
             </div>
-            {modal === "examples" ? (
+            {modal === "units" ? (
+              <UnitSettings definitions={doc.customUnits ?? []} onClose={() => setModal(null)} onApply={customUnits => {
+                edit(d => ({ ...d, customUnits: customUnits.length ? customUnits : undefined }));
+                setModal(null);
+              }} />
+            ) : modal === "examples" ? (
               <div className="example-cards">
                 <button onClick={() => chooseExample(beam)}>
                   <BookOpen />
