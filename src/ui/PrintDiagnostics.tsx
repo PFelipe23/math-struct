@@ -52,6 +52,7 @@ function calculationImpact(
       r?.symbols,
       r?.plot,
       r?.roots,
+      r?.collectionLatex,
       [...(r?.definitionIds ?? [])],
     ]);
   const affected = after.filter(

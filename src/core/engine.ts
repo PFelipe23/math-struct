@@ -19,6 +19,7 @@ import { DEFAULT_INDEX_BASE, ordered } from "./model";
 import { fromLatex } from "./latex";
 import { bisect, type RootReport } from "./root";
 import { circularDefinitions, type Declaration } from "./globalDeclarations";
+import { matrix, matrixLine, matrixProduct, transpose, type Matrix } from "./matrix";
 
 import {
   builtins,
@@ -33,6 +34,8 @@ import {
   normal,
   operatorRank,
   ROOT_FUNCTION,
+  MATRIX_FUNCTIONS,
+  matrixNodes,
   unitSpelling,
   statement,
   tree,
@@ -40,7 +43,8 @@ import {
 export { isUnitName, normal, prettyName, statement, tree } from "./syntax";
 
 type Quantity = Scalar | Temperature;
-type Value = Quantity | VectorValue;
+export type MatrixValue = Matrix<Quantity>;
+type Value = Quantity | VectorValue | MatrixValue;
 const isTemperature = (value: Value): value is Temperature =>
   typeof value === "object" && value !== null && "kelvin" in value;
 const kelvinUnit = math.unit(1, "K");
@@ -207,7 +211,8 @@ export interface Result extends DefinitionReferences {
   branches?: BranchChoice[];
   roots?: RootReport[];
   display?: string;
-  vectorLatex?: string;
+  collectionLatex?: string;
+  matrixSize?: { height: number; width: number };
   substitution?: string;
   error?: string;
   unresolved?: { symbol: string; regionId: string; definitionId?: string };
@@ -247,49 +252,99 @@ export interface VectorValue {
 }
 const isVector = (a: Value): a is VectorValue =>
   typeof a === "object" && a !== null && "kind" in a && a.kind === "vector";
+const isMatrix = (a: Value): a is MatrixValue =>
+  typeof a === "object" && a !== null && "kind" in a && a.kind === "matrix";
 function scalar(
   value: Value,
-  message = "Esta operação requer valores escalares. Selecione um elemento do vetor.",
+  message = "Esta operação requer valores escalares. Selecione um elemento da coleção.",
 ): Quantity {
-  if (isVector(value)) throw new Error(message);
+  if (isVector(value) || isMatrix(value)) throw new Error(message);
   return value;
 }
 function vector(elements: Quantity[]): VectorValue {
   const first = elements[0];
   elements.forEach((element, i) => {
-    const compatible = typeof first === "number"
-      ? typeof element === "number"
-      : isTemperature(first)
-        ? isTemperature(element) && first.kind === element.kind
-        : isUnit(element) && first.equalBase(element);
-    if (!compatible)
+    if (!compatibleQuantity(first, element))
       throw new Error(
         `O elemento ${i + 1} do vetor deve usar uma unidade compatível com o primeiro.`,
       );
   });
   return { kind: "vector", elements };
 }
+function productSum(a: readonly Quantity[], b: readonly Quantity[]) {
+  let sum = finite(operate("*", [a[0], b[0]]));
+  for (let i = 1; i < a.length; i++)
+    sum = finite(operate("+", [sum, finite(operate("*", [a[i], b[i]]))]));
+  return sum;
+}
+function includesAbsoluteTemperature(values: Quantity[]) {
+  return values.some((value) => isTemperature(value) && value.kind === "absolute");
+}
 function dot(a: VectorValue, b: VectorValue): Quantity {
   if (a.elements.length !== b.elements.length)
     throw new Error(
       `O produto escalar exige comprimentos iguais. Recebidos ${a.elements.length} e ${b.elements.length}.`,
     );
-  if ([a.elements[0], b.elements[0]].some((value) => isTemperature(value) && value.kind === "absolute"))
+  if (includesAbsoluteTemperature([a.elements[0], b.elements[0]]))
     throw new Error("Use variações de temperatura no produto escalar.");
-  return a.elements
-    .map((element, i) => finite(operate("*", [element, b.elements[i]])))
-    .reduce((sum, product) => finite(operate("+", [sum, product])));
+  return productSum(a.elements, b.elements);
 }
-function element(collection: Value, index: Value, indexBase: IndexBase): Quantity {
-  if (!isVector(collection)) throw new Error("O índice entre colchetes deve acessar um vetor.");
+function indexOffset(index: Value, indexBase: IndexBase, size: number, axis?: "linha" | "coluna") {
+  const label = axis ? " da " + axis : " do vetor";
   if (typeof index !== "number" || !Number.isSafeInteger(index))
-    throw new Error("O índice do vetor deve ser um número inteiro adimensional.");
+    throw new Error("O índice" + label + " deve ser um número inteiro adimensional.");
   const offset = index - indexBase;
-  if (offset < 0 || offset >= collection.elements.length)
+  if (offset < 0 || offset >= size)
     throw new Error(
-      `Índice ${index} fora do intervalo de ${indexBase} a ${indexBase + collection.elements.length - 1}.`,
+      "Índice" + (axis ? label : "") + " " + index + " fora do intervalo de " +
+      indexBase + " a " + (indexBase + size - 1) + ".",
     );
-  return collection.elements[offset];
+  return offset;
+}
+function element(collection: Value, indices: Value[], indexBase: IndexBase): Quantity {
+  if (isVector(collection)) {
+    if (indices.length !== 1) throw new Error("Use um único índice para acessar um vetor.");
+    return collection.elements[indexOffset(indices[0], indexBase, collection.elements.length)];
+  }
+  if (isMatrix(collection)) {
+    if (indices.length !== 2) throw new Error("Informe os índices da linha e da coluna da matriz.");
+    const [row, column] = indices;
+    return collection.rows[indexOffset(row, indexBase, collection.rows.length, "linha")]
+      [indexOffset(column, indexBase, collection.rows[0].length, "coluna")];
+  }
+  throw new Error("O índice entre colchetes deve acessar um vetor ou uma matriz.");
+}
+function matrixQuantities(rows: Quantity[][], indexBase: IndexBase): MatrixValue {
+  const first = rows[0][0];
+  rows.forEach((row, i) => row.forEach((value, j) => {
+    if (!compatibleQuantity(first, value))
+      throw new Error("A célula [" + (i + indexBase) + "; " + (j + indexBase) +
+        "] deve usar uma unidade compatível com a primeira célula.");
+  }));
+  return matrix(rows);
+}
+function collectionFunction(name: string, args: Value[], indexBase: IndexBase): MatrixValue {
+  const value = args[0];
+  if (args.length !== (name === "transposta" ? 1 : 2) || !isMatrix(value))
+    throw new Error(name === "transposta"
+      ? "Use transposta(matriz)."
+      : "Use " + name + "(matriz; índice).");
+  if (name === "transposta") return transpose(value);
+  const rows = value.rows;
+  if (name === "linha")
+    return matrix([rows[indexOffset(args[1], indexBase, rows.length, "linha")]]);
+  const column = indexOffset(args[1], indexBase, rows[0].length, "coluna");
+  return matrix(rows.map((row) => [row[column]]));
+}
+function assignmentValues(value: Value, targets: string[]): readonly Quantity[] {
+  const values = isVector(value) ? value.elements
+    : isMatrix(value) && value.rows.length === 1 ? value.rows[0]
+    : isMatrix(value) && value.rows[0].length === 1 ? value.rows.map((row) => row[0])
+    : undefined;
+  if (!values || values.length !== targets.length)
+    throw new Error("Atribuição conjunta exige um vetor, uma linha ou uma coluna com " +
+      targets.length + " valores. As definições anteriores foram mantidas.");
+  return values;
 }
 function finiteScalar(a: Scalar): Scalar {
   const n = typeof a === "number" ? a : isUnit(a) ? a.value : NaN;
@@ -723,12 +778,19 @@ function visit(
       });
       return next(args[fallback ? index : index + 1]);
     }
-    if (node.type === "ArrayNode")
+    if (node.type === "ArrayNode") {
+      const rows = matrixNodes(node);
+      if (rows)
+        return matrixQuantities(rows.map((row, i) => row.map((cell, j) =>
+          scalar(next(cell), "A célula [" + (i + indexBase) + "; " + (j + indexBase) +
+            "] deve ser uma grandeza escalar."),
+        )), indexBase);
       return vector(node.items!.map((item) =>
         scalar(next(item), "Cada elemento do vetor deve ser uma grandeza escalar."),
       ));
+    }
     if (node.type === "AccessorNode")
-      return element(next(node.object!), next(node.index!.dimensions[0]), indexBase);
+      return element(next(node.object!), node.index!.dimensions.map(next), indexBase);
     if (node.type === "OperatorNode") {
       const [left, right] = node.args!;
       if (node.op === "not") return predicate(next(left)) ? 0 : 1;
@@ -737,6 +799,15 @@ function visit(
       const values = node.args!.map(next);
       if (node.op === "*" && isVector(values[0]) && isVector(values[1]))
         return dot(values[0], values[1]);
+      const [a, b] = values;
+      if (node.op === "*" && isMatrix(a) && isMatrix(b)) {
+        if (includesAbsoluteTemperature([a.rows[0][0], b.rows[0][0]]))
+          throw new Error("Use variações de temperatura no produto matricial.");
+        return matrixProduct(a, b, productSum, (operations) => {
+          budget.left -= Math.ceil(operations / 4);
+          if (budget.left < 0) throw new Error("Produto matricial excede o limite de complexidade.");
+        });
+      }
       const args = values.map((value) => scalar(value));
       // Attaching a scale to a coordinate (20 °C) differs from multiplying a
       // temperature variable by a scalar, which acts on its value in kelvin.
@@ -776,6 +847,8 @@ function visit(
       const args = node.args!.map(next);
       if (builtins.has(name)) {
         recordSymbol(refs, { name, role: "builtin" });
+        if ((MATRIX_FUNCTIONS as readonly string[]).includes(name))
+          return collectionFunction(name, args, indexBase);
         return finite(builtin(name, args.map((value) => scalar(value))));
       }
       const fn = resolveFunction(name, scope, refs);
@@ -890,6 +963,9 @@ export function texValue(n: number, u: string, p = 4) {
 function texVector(items: readonly string[]) {
   return "\\left[" + items.join("\\,;\\,") + "\\right]";
 }
+function texMatrix(rows: readonly (readonly string[])[]) {
+  return "\\begin{bmatrix}" + rows.map((row) => row.join("&")).join("\\\\") + "\\end{bmatrix}";
+}
 // Input constants must survive a visual edit with every significant digit.
 function inputNumber(value: number) {
   return String(value).replace(".", "{,}").replace("e", "\\mathrm{E}");
@@ -930,6 +1006,11 @@ export function tex(
             const { n, u } = measure(element);
             return texValue(n, u, 9);
           }));
+        if (isMatrix(b.value))
+          return texMatrix(b.value.rows.map((row) => row.map((cell) => {
+            const { n, u } = measure(cell);
+            return texValue(n, u, 9);
+          })));
         const v = measure(b.value);
         return "\\left(" + texValue(v.n, v.u, 9) + "\\right)";
       }
@@ -940,13 +1021,19 @@ export function tex(
       const role = forcedUnit ? "unit" : "variable";
       return "\\htmlData{ms-role=" + role + "}{" + out + "}";
     }
-    if (n.type === "ArrayNode") return texVector(n.items!.map((item) => write(item)));
+    if (n.type === "ArrayNode") {
+      const rows = matrixNodes(n);
+      return rows
+        ? texMatrix(rows.map((row) => row.map((cell) => write(cell))))
+        : texVector(n.items!.map((item) => write(item)));
+    }
     if (n.type === "AccessorNode") {
       const target = n.object!;
       const collection = target.type === "ParenthesisNode"
         ? "\\left(" + write(target.content!) + "\\right)"
         : write(target, 6);
-      return collection + "\\left[" + write(n.index!.dimensions[0]) + "\\right]";
+      return collection + "\\left[" +
+        n.index!.dimensions.map((index) => write(index)).join("\\,;\\,") + "\\right]";
     }
     const args = n.args!;
     if (n.piecewise) {
@@ -992,7 +1079,8 @@ export function tex(
         const quantity =
           args[1].type === "SymbolNode" && args[1].name?.startsWith("u__");
         // Juxtaposing a bracketed vector would look like an index access.
-        const juxtaposed = product === "juxtaposed" && !right.startsWith("\\left[");
+        const juxtaposed = product === "juxtaposed" &&
+          !right.startsWith("\\left[") && !right.startsWith("\\begin{bmatrix}");
         sign = quantity || juxtaposed ? "\\," : "\\cdot ";
         if (juxtaposed && /^[{]*[+\-\d]/.test(right))
           right = "\\left(" + right + "\\right)";
@@ -1018,7 +1106,7 @@ function statementLatex(
   printBreaks = false,
 ) {
   const label = mathName;
-  const left = s.name
+  const left = s.targets ? texVector(s.targets.map(label)) + "\\coloneq " : s.name
     ? label(s.name) +
       (s.params ? "\\left(" + s.params.map(label).join(";") + "\\right)" : "") +
       (s.global ? "\\equiv " : "\\coloneq ")
@@ -1145,12 +1233,18 @@ function equation(
         indexBase,
         { ...site, branches, roots },
       );
+      const assignments = s.targets ? assignmentValues(value, s.targets) : undefined;
       const display = ({ n, u }: ReturnType<typeof measure>) =>
         quantityText(n, u, b.precision);
       if (isVector(value)) {
         const parts = value.elements.map((item) => measure(item, b.unit));
         result.display = "[" + parts.map(display).join("; ") + "]";
-        result.vectorLatex = texVector(parts.map(({ n, u }) => texValue(n, u, b.precision)));
+        result.collectionLatex = texVector(parts.map(({ n, u }) => texValue(n, u, b.precision)));
+      } else if (isMatrix(value)) {
+        const parts = value.rows.map((row) => row.map((item) => measure(item, b.unit)));
+        result.matrixSize = { height: parts.length, width: parts[0].length };
+        result.display = matrixLine(parts.map((row) => row.map(display)));
+        result.collectionLatex = texMatrix(parts.map((row) => row.map(({ n, u }) => texValue(n, u, b.precision))));
       } else {
         const v = measure(value, b.unit);
         result.number = v.n;
@@ -1173,6 +1267,8 @@ function equation(
         result.substitution = result.printSubstitution.join("");
       }
       if (name) scope.set(name, { ...origin, value });
+      if (assignments && s.targets)
+        s.targets.forEach((target, i) => scope.set(target, { ...origin, value: assignments[i] }));
     }
   } catch (e) {
     recordError(result, declaredError ?? e, b.id);
@@ -1192,7 +1288,7 @@ function declarations(regions: readonly Block[]) {
     if (block.kind !== "equation") continue;
     try {
       const header = definitionHeader(block);
-      if (header.name) headers.set(block.id, { block, header });
+      if (header.name || header.targets) headers.set(block.id, { block, header });
     } catch {
       // Invalid headers are diagnosed by the equation itself.
     }
@@ -1232,6 +1328,36 @@ function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: Index
   }
   return { scope, results };
 }
+function ordinaryPass(headers: ReadonlyMap<string, Declaration>, scope: Scope, indexBase: IndexBase) {
+  const pending = new Map<string, string[]>();
+  for (const { block, header } of headers.values()) {
+    if (header.global) continue;
+    for (const name of header.targets ?? [header.name]) {
+      const queue = pending.get(name);
+      if (queue) queue.push(block.id);
+      else pending.set(name, [block.id]);
+      if (!scope.has(name)) scope.set(name, { id: block.id, pending: true });
+    }
+  }
+  return (block: Equation) => {
+    const result = equation(block, scope, indexBase);
+    const header = headers.get(block.id)?.header;
+    for (const name of header ? header.targets ?? [header.name] : []) {
+      const queue = pending.get(name);
+      queue?.shift();
+      if (header?.targets && result.error) {
+        const binding = scope.get(name);
+        // Only withdraw this group's pending slots. A prior binding is never modified.
+        if (binding?.pending && binding.id === block.id) {
+          const next = queue?.[0];
+          if (next) scope.set(name, { id: next, pending: true });
+          else scope.delete(name);
+        }
+      }
+    }
+    return result;
+  };
+}
 type CalculationDocument = Pick<Worksheet, "blocks"> & Partial<Pick<Worksheet, "indexBase">>;
 
 export function visibleGlobals(
@@ -1250,15 +1376,22 @@ export function visibleGlobals(
   const current = headers.get(regionId)?.header;
   const shadowed = new Set<string>();
   const earlierGlobals = new Set<string>();
-  for (const block of regions.slice(0, index)) {
-    const header = headers.get(block.id)?.header;
-    if (!header) continue;
-    if (header.global) earlierGlobals.add(block.id);
-    else shadowed.add(header.name);
+  const before = regions.slice(0, index);
+  if (!current?.global && before.some((block) => headers.get(block.id)?.header.targets)) {
+    const run = ordinaryPass(headers, scope, indexBase);
+    for (const block of before)
+      if (block.kind === "equation" && !headers.get(block.id)?.header.global) run(block);
+  } else {
+    for (const block of before) {
+      const header = headers.get(block.id)?.header;
+      if (!header) continue;
+      if (header.global) earlierGlobals.add(block.id);
+      else shadowed.add(header.name);
+    }
   }
   const suggestions: { name: string; id: string; params?: string[] }[] = [];
   for (const [name, binding] of scope) {
-    if (binding.error || binding.pending || current?.params?.includes(name))
+    if (binding.scope !== "global" || binding.error || binding.pending || current?.params?.includes(name))
       continue;
     if (current?.global) {
       if (!earlierGlobals.has(binding.id)) continue;
@@ -1348,13 +1481,10 @@ export function calculate({
   const regions = ordered(blocks);
   const headers = declarations(regions);
   const { scope, results: globalResults } = globalScope(headers, indexBase);
-  // A future definition must never silently acquire the meaning of a unit (e.g. L).
-  for (const { block, header } of headers.values())
-    if (!header.global && !scope.has(header.name))
-      scope.set(header.name, { id: block.id, pending: true });
+  const run = ordinaryPass(headers, scope, indexBase);
   for (const b of regions) {
     if (b.kind === "equation")
-      results.set(b.id, globalResults.get(b.id) ?? equation(b, scope, indexBase));
+      results.set(b.id, globalResults.get(b.id) ?? run(b));
     if (b.kind === "plot") results.set(b.id, graph(b, scope, indexBase));
   }
   // Linked results may precede their source on the sheet.

@@ -5,6 +5,7 @@ import {
   thermalUnit,
 } from "./temperature";
 import math, { type MathNode } from "mathjs/lib/browser/math.js";
+import { matrixHasEmptyCells, matrixLine, matrixShape, MAX_MATRIX_SIDE } from "./matrix";
 
 export const identifier = /^[\p{L}][\p{L}\p{N}\p{M}_]*$/u;
 const units = new Set(
@@ -32,6 +33,7 @@ const namesOfUnits = new RegExp(
   "gu",
 );
 export const ROOT_FUNCTION = "raiz";
+export const MATRIX_FUNCTIONS = ["transposta", "linha", "coluna"] as const;
 export const builtins = new Set([
   "sin",
   "cos",
@@ -44,6 +46,7 @@ export const builtins = new Set([
   "min",
   "max",
   ROOT_FUNCTION,
+  ...MATRIX_FUNCTIONS,
 ]);
 export const constants = new Map([
   ["pi", Math.PI],
@@ -147,6 +150,8 @@ function parsed(source: string) {
   const norm = normal(source);
   if (!norm || norm.length > 1200)
     throw new Error("A expressão deve ter entre 1 e 1.200 caracteres.");
+  if (matrixHasEmptyCells(source))
+    throw new Error("A matriz tem uma célula vazia. Preencha-a no editor de células.");
   const cached = trees.get(norm);
   if (cached) return cached;
   const tagged = norm
@@ -225,9 +230,19 @@ export function statement(source: string) {
   const clean = evaluate ? raw.slice(0, -1).trimEnd() : raw;
   const operator = assignmentOperator.exec(clean);
   if (!operator)
-    return { name: "", params: null, evaluate, body: clean, global: false };
+    return { name: "", params: null, targets: null, evaluate, body: clean, global: false };
   const lhs = clean.slice(0, operator.index).trim();
   const global = /::=|[≔≡]/.test(operator[0]);
+  const body = clean.slice(operator.index + operator[0].length).trim();
+  if (lhs.startsWith("[") && lhs.endsWith("]")) {
+    const targets = lhs.slice(1, -1).split(";").map((name) => name.trim());
+    if (global) throw new Error("Use := para a atribuição conjunta na folha.");
+    if (targets.length < 2 || targets.length > MAX_MATRIX_SIDE ||
+        targets.some((name) => !identifier.test(name) || reservedName(name)) ||
+        new Set(targets).size !== targets.length)
+      throw new Error("Informe de 2 a " + MAX_MATRIX_SIDE + " nomes distintos em [a; b] antes de :=.");
+    return { name: "", params: null, targets, evaluate, body, global: false };
+  }
   const match = /^([\p{L}][\p{L}\p{N}\p{M}_]*)(?:\(([^()]*)\))?$/u.exec(lhs);
   if (!match || reservedName(match[1]))
     throw new Error(
@@ -247,8 +262,9 @@ export function statement(source: string) {
   return {
     name: match[1],
     params,
+    targets: null,
     evaluate,
-    body: clean.slice(operator.index + operator[0].length).trim(),
+    body,
     global,
   };
 }
@@ -269,7 +285,8 @@ export type Syntax =
   | { constant: string }
   | { cases: { condition: Syntax; value: Syntax }[]; otherwise: Syntax }
   | { vector: Syntax[] }
-  | { collection: Syntax; index: Syntax }
+  | { matrix: Syntax[][] }
+  | { collection: Syntax; index: Syntax; column?: Syntax }
   | { op: string; args: Syntax[] }
   | { call: string; args: Syntax[] };
 function expression(node: MathNode, depth = 0): Syntax {
@@ -291,15 +308,18 @@ function expression(node: MathNode, depth = 0): Syntax {
           : { symbol: node.name! };
   if (node.type === "ArrayNode") {
     if (!node.items?.length) throw new Error("Informe ao menos um elemento do vetor.");
+    const rows = matrixNodes(node);
+    if (rows) return { matrix: rows.map((row) => row.map((cell) => expression(cell, depth + 2))) };
     return { vector: node.items.map((item) => expression(item, depth + 1)) };
   }
   if (node.type === "AccessorNode") {
     const index = node.index!;
-    if (node.optionalChaining || index.dotNotation || index.dimensions.length !== 1)
-      throw new Error("Use um único índice entre colchetes para acessar um vetor.");
+    if (node.optionalChaining || index.dotNotation || ![1, 2].includes(index.dimensions.length))
+      throw new Error("Use um índice para vetores e dois para matrizes, entre colchetes.");
     return {
       collection: expression(node.object!, depth + 1),
       index: expression(index.dimensions[0], depth + 1),
+      ...(index.dimensions.length === 2 ? { column: expression(index.dimensions[1], depth + 1) } : {}),
     };
   }
   const args = (node.args ?? []).map((a) => expression(a, depth + 1));
@@ -328,12 +348,24 @@ function expression(node: MathNode, depth = 0): Syntax {
       : "Esta construção ainda não tem representação na folha.",
   );
 }
+export function matrixNodes(node: MathNode): MathNode[][] | undefined {
+  const items = node.items ?? [];
+  if (!items.some((item) => item.type === "ArrayNode")) return;
+  if (items.some((item) => item.type !== "ArrayNode"))
+    throw new Error("Escreva cada linha da matriz entre colchetes.");
+  const rows = items.map((item) => item.items ?? []);
+  matrixShape(rows);
+  if (rows.some((row) => row.some((cell) => cell.type === "ArrayNode")))
+    throw new Error("Use apenas duas dimensões na matriz.");
+  return rows;
+}
 export function formulaSyntax(source: string) {
   try {
     const s = statement(source);
     return {
       name: s.name || null,
       parameters: s.params,
+      ...(s.targets ? { targets: s.targets } : {}),
       ...(s.global ? { scope: "global" as const } : {}),
       ...(s.evaluate ? { evaluate: true } : {}),
       expression: parsed(s.body).expression,
@@ -357,11 +389,14 @@ function linearExpression(node: Syntax, parent = 0): string {
   }
   if ("vector" in node)
     return "[" + node.vector.map((item) => linearExpression(item)).join("; ") + "]";
+  if ("matrix" in node)
+    return matrixLine(node.matrix.map((row) => row.map((cell) => linearExpression(cell))));
   if ("collection" in node) {
     // Bracket access binds more tightly than any operator, including powers.
     const collection = linearExpression(node.collection, 8);
     const target = "n" in node.collection ? "(" + collection + ")" : collection;
-    return target + "[" + linearExpression(node.index) + "]";
+    return target + "[" + linearExpression(node.index) +
+      (node.column ? "; " + linearExpression(node.column) : "") + "]";
   }
   if ("call" in node)
     return (
@@ -396,16 +431,17 @@ function linearExpression(node: Syntax, parent = 0): string {
 export function canonicalLinear(source: string) {
   const syntax = formulaSyntax(source);
   if (!syntax) return source;
-  const params = syntax.parameters
-    ? "(" + syntax.parameters.join("; ") + ")"
-    : "";
   return (
-    (syntax.name
-      ? syntax.name + params + (syntax.scope ? " ::= " : " := ")
-      : "") +
+    statementPrefix(statement(source)) +
     linearExpression(syntax.expression) +
     (syntax.evaluate ? " =" : "")
   );
+}
+
+export function statementPrefix(s: ReturnType<typeof statement>) {
+  if (s.targets) return "[" + s.targets.join("; ") + "] := ";
+  const params = s.params ? "(" + s.params.join("; ") + ")" : "";
+  return s.name ? s.name + params + (s.global ? " ::= " : " := ") : "";
 }
 
 export interface SymbolToken {
