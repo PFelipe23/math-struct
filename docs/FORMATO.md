@@ -72,6 +72,8 @@ Em `syntax.expression`, um vetor usa o nó `{ "vector": [...] }` com os elemento
 
 Uma matriz usa `{ "matrix": [[...], [...]] }` em `syntax.expression`, com um vetor de células por linha. Um acesso `A[i; j]` grava `i` em `index` e `j` em `column`. Ambos seguem `indexBase`. A atribuição conjunta grava os nomes em `syntax.targets`, em ordem, com `syntax.name` nulo. As células e a atribuição continuam editáveis em `source`.
 
+Intervalos, somatórios e preenchimentos de matriz usam `{ "iteration": "intervalo" | "somatorio" | "matriz", "args": [...] }` em `syntax.expression`. Os argumentos seguem a ordem da fonte linear. A árvore conserva os nomes dos índices e a expressão usada na parcela. Os elementos gerados são calculados ao abrir a memória.
+
 Um rascunho linear incompleto guarda a fonte original. Um rascunho visual guarda o LaTeX do MathLive em `source` e traz `sourceFormat: "latex"`. Ambos podem ser reabertos no editor. A árvore é publicada quando a fórmula tem representação. [Gramática da folha](GRAMATICA.md)
 
 ## Papéis dos símbolos e apresentação

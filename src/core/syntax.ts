@@ -1,3 +1,4 @@
+import { ITERATION_FUNCTIONS, iterationIndices, type IterationName } from "./iteration";
 import {
   thermalNames,
   thermalNotation,
@@ -147,15 +148,16 @@ export function isUnitName(name: string) {
 }
 const trees = new Map<string, { node: MathNode; expression: Syntax }>();
 const rootCallPrefix = /(?<![\p{L}\p{N}\p{M}_])raiz\s*\(\s*$/u;
-function lowerCases(source: string, name: string) {
+const blockNames = ["casos", ...ITERATION_FUNCTIONS] as const;
+const blockTokens = new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_@$])(${blockNames.join("|")})\\s*\\{|[{}]`, "gu");
+function lowerBlocks(source: string, aliases: ReadonlyMap<string, string>) {
   const braces: boolean[] = [];
   let invalid = false;
-  const lowered = source.replace(/(?<![\p{L}\p{N}\p{M}_@$])casos\s*\{|[{}]/gu, (token) => {
+  const lowered = source.replace(blockTokens, (token, name?: string) => {
     if (token === "}" && braces.length === 0) invalid = true;
     if (token === "}") return braces.pop() ? ")" : "}";
-    const isCase = token !== "{";
-    braces.push(isCase);
-    return isCase ? name + "(" : token;
+    braces.push(!!name);
+    return name ? aliases.get(name) + "(" : token;
   });
   if (invalid || braces.length) throw new Error("Confira as chaves da expressão.");
   return lowered;
@@ -188,9 +190,15 @@ function parsed(source: string, unitNames?: ReadonlySet<string>) {
   // math.js accepts only part of Unicode's identifier repertoire. Token aliases
   // let the worksheet own its naming rules without exposing parser internals.
   const aliases = new Map<string, string>();
-  let casesName = "mathstruct__cases";
-  while (tagged.includes(casesName)) casesName += "x";
-  const input = lowerCases(tagged, casesName).replace(
+  const blockAliases = new Map<string, string>();
+  const blockByAlias = new Map<string, (typeof blockNames)[number]>();
+  for (const name of blockNames) {
+    let alias = `mathstruct__${name}`;
+    while (tagged.includes(alias) || blockByAlias.has(alias)) alias += "x";
+    blockAliases.set(name, alias);
+    blockByAlias.set(alias, name);
+  }
+  const input = lowerBlocks(tagged, blockAliases).replace(
     /(?<![\p{L}\p{N}\p{M}_])[\p{L}][\p{L}\p{N}\p{M}_]*/gu,
     (name) => {
       if (/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return name;
@@ -205,8 +213,11 @@ function parsed(source: string, unitNames?: ReadonlySet<string>) {
     node = math.parse(input);
     function restore(n: MathNode) {
       if (n.name && aliases.has(n.name)) n.name = aliases.get(n.name)!;
-      if (n.type === "FunctionNode" && typeof n.fn === "object" && n.fn.name === casesName)
-        n.piecewise = true;
+      if (n.type === "FunctionNode" && typeof n.fn === "object") {
+        const block = blockByAlias.get(n.fn.name);
+        if (block === "casos") n.piecewise = true;
+        else if (block) n.iteration = block;
+      }
       if (typeof n.fn === "object" && aliases.has(n.fn.name))
         n.fn.name = aliases.get(n.fn.name)!;
       formulaChildren(n).forEach(restore);
@@ -293,6 +304,29 @@ const binaryRanks = new Map([
 export function operatorRank(op: string, arity: number) {
   return arity === 1 ? 6 : binaryRanks.get(op)!;
 }
+export function iterationParts(name: IterationName, args: readonly MathNode[]) {
+  const bindings = iterationIndices(name, args.length);
+  if (bindings === undefined) {
+    const signature = name === "intervalo" ? "intervalo{início; segundo; limite}"
+      : name === "matriz" ? "matriz{i; j; linhas; colunas; parcela}"
+      : "somatorio{vetor}, somatorio{i; vetor; parcela} ou somatorio{i; início; passo; limite; parcela}";
+    throw new Error(`Use ${signature}.`);
+  }
+  const indices = args.slice(0, bindings).map(node => {
+    const index = node.name ?? "";
+    if (node.type !== "SymbolNode" || !identifier.test(index) || reservedName(index))
+      throw new Error("Informe um nome de índice local, como i ou j.");
+    return index;
+  });
+  if (new Set(indices).size !== indices.length)
+    throw new Error("Use nomes diferentes para os índices de linha e coluna.");
+  return {
+    indices,
+    inputs: bindings ? args.slice(bindings, -1) : args,
+    body: bindings ? args.at(-1) : undefined,
+  };
+}
+
 export type Syntax =
   | { n: number }
   | { symbol: string }
@@ -304,6 +338,7 @@ export type Syntax =
   | { matrix: Syntax[][] }
   | { collection: Syntax; index: Syntax; column?: Syntax }
   | { op: string; args: Syntax[] }
+  | { iteration: IterationName; args: Syntax[] }
   | { call: string; args: Syntax[] };
 function expression(node: MathNode, depth = 0): Syntax {
   if (depth > 64) throw new Error("Expressão muito profunda.");
@@ -339,6 +374,10 @@ function expression(node: MathNode, depth = 0): Syntax {
     };
   }
   const args = (node.args ?? []).map((a) => expression(a, depth + 1));
+  if (node.iteration) {
+    iterationParts(node.iteration, node.args ?? []);
+    return { iteration: node.iteration, args };
+  }
   if (node.piecewise) {
     if (args.length < 3 || args.length % 2 !== 1)
       throw new Error("Informe uma condição, seu valor e uma alternativa final em casos{…}.");
@@ -414,6 +453,8 @@ function linearExpression(node: Syntax, parent = 0): string {
     return target + "[" + linearExpression(node.index) +
       (node.column ? "; " + linearExpression(node.column) : "") + "]";
   }
+  if ("iteration" in node)
+    return node.iteration + "{" + node.args.map(arg => linearExpression(arg)).join("; ") + "}";
   if ("call" in node)
     return (
       node.call +
