@@ -27,6 +27,16 @@ Na área livre ou na vista em páginas, **Alt+Enter** insere uma equação. Digi
 
 Use `:=` para atribuir e `==` ou um `=` entre operandos para comparar. A notação visual apresenta a comparação com `=`. A igualdade usa a comparação numérica de math.js e requer dimensões compatíveis. [Operadores booleanos no Mathcad](https://support.ptc.com/help/mathcad/r12.0/en/PTC_Mathcad_Help/about_boolean_operators.html)
 
+## Definir variáveis e funções globais
+
+Use `g ::= 4` ou `f(x) ::= g*x` na entrada linear. Na notação visual, abra **Escopo global** e use **Definir global (≡)**. O mesmo menu sugere as globais disponíveis na posição da fórmula.
+
+O motor calcula primeiro as globais na ordem da folha, de cima para baixo e da esquerda para a direita quando estão na mesma altura. Uma global usa constantes, unidades e globais anteriores. O restante da folha vem depois e pode ler as globais de qualquer posição. Uma definição ordinária com `:=` substitui o nome a partir de sua posição. Uma função global, porém, continua usando as origens capturadas quando foi definida.
+
+Por exemplo, coloque `g` no topo, `g := 10` no meio, outro `g` logo abaixo e `g ::= 4` no final. Os dois resultados são **4** e **10**, respectivamente. Se houver mais de uma global com o mesmo nome, vale a primeira na ordem da folha. O diagnóstico na duplicata aponta para ela.
+
+O inspetor distingue **Variável global** e **Função global** e permite navegar até as origens. Se `f(x) ::= a*x` estiver antes de `a ::= 2` na parte global, a referência a `a` é antecipada. Se `a` também passar a chamar `f`, o rastreamento mostra a dependência circular. Uma referência em um ramo que não é avaliado não impede as outras chamadas da função.
+
 ## Condições e funções por trechos
 
 Escreva `f(x) := casos{x <= 3; 2*x; 6}` para obter `2*x` até 3, inclusive, e 6 acima do limite. Cada par contém uma condição seguida do valor de seu trecho. O último valor é a alternativa obrigatória. O motor testa as condições em ordem e avalia apenas o valor selecionado. Para acrescentar outra condição, insira outro par antes do último valor.

@@ -1089,6 +1089,10 @@ kbd {
 .math-symbols summary {
   cursor: pointer;
 }
+.global-suggestions .palette {
+  max-height: 100px;
+  overflow: auto;
+}
 .palette button {
   background: #f4f2f9;
   font: 14px Georgia, serif;

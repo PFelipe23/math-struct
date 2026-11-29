@@ -63,6 +63,8 @@ A expressão `source` é a origem editável. Ao salvar uma equação reconhecida
 
 Um `=` final acrescenta `evaluate: true` em `syntax`. A igualdade usa o nó de operação `==`. A atribuição continua identificada por `name` e `parameters`. A apresentação do produto é `dot` por padrão ou `juxtaposed` para omitir o ponto.
 
+Uma definição global é identificada por `::=`, `≡` ou `≔` em `source` e recebe `"scope": "global"` em `syntax`. Definições ordinárias continuam sem esse campo. A ordem e as origens são recalculadas ao abrir o documento, sem alterar a versão do formato.
+
 Uma expressão por trechos usa o nó `{ "cases": [...], "otherwise": ... }` em `syntax.expression`. Cada item de `cases` tem `condition` e `value`, na ordem de avaliação. Os operadores de comparação e os predicados compostos usam `op` e `args`. O ramo escolhido é calculado ao abrir a memória.
 
 Em `syntax.expression`, um vetor usa o nó `{ "vector": [...] }` com os elementos na ordem da fonte. Um acesso usa `{ "collection": ..., "index": ... }`. O índice é avaliado no contexto da memória, conforme `indexBase`. Uma referência a um nome literal como `v_1` continua usando `{ "symbol": "v_1" }`.

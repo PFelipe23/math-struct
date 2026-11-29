@@ -82,7 +82,7 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
   const printing = useContext(PrintMath);
   if (!b.source)
     return <span className="empty-equation">Digite uma equação</span>;
-  const rhs = b.source.split(":=")[1]?.trim() ?? "";
+  const rhs = b.source.split(/::=|[≔≡]|:=/)[1]?.trim() ?? "";
   const literal =
     /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?(?:\s+(@?[\p{L}][\p{L}\d]*(?:\^-?\d+)?(?:\s*[/*·]\s*@?[\p{L}][\p{L}\d]*(?:\^-?\d+)?)*)|$)$/u.exec(
       rhs,

@@ -375,6 +375,7 @@ export function Inspector({
                   Confirme a edição para recalcular o resultado.
                 </p>
               )}
+              {r?.scope === "global" && <p className="hint">Definição global</p>}
               {r?.roots?.map((report, i) => <RootReportView key={i} report={report} />)}
               {r?.error ? (
                 <p className="error">{r.error}</p>
