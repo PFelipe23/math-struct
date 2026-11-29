@@ -1,4 +1,5 @@
 import { thermalNotation } from "./temperature";
+import { matrixLine, matrixShape } from "./matrix";
 import {
   canonicalLinear,
   greekNames,
@@ -76,10 +77,10 @@ export function fromLatex(latex: string, semantic = false): string {
   function readCases(depth: number): string {
     const parts = [];
     while (i < s.length) {
-      const value = read(false, depth + 1, true).trim();
+      const value = read(false, depth + 1, casesEnd).trim();
       if (s[i++] !== "&" || !value)
         throw new Error("Preencha o valor e a condição de cada trecho.");
-      const test = read(false, depth + 1, true).trim();
+      const test = read(false, depth + 1, casesEnd).trim();
       if (test === "senão" && parts.length && s.startsWith(casesEnd, i)) {
         i += casesEnd.length;
         return "casos{" + [...parts, value].join("; ") + "}";
@@ -91,6 +92,30 @@ export function fromLatex(latex: string, semantic = false): string {
       i += rowEnd.length;
     }
     throw new Error("Informe uma alternativa final para a função por trechos.");
+  }
+  function readMatrix(depth: number, environment: string): string {
+    const end = "\\end{" + environment + "}";
+    const rows: string[][] = [];
+    let row: string[] = [];
+    while (i < s.length) {
+      const cell = read(false, depth + 1, end).trim();
+      if (!cell) throw new Error("Preencha a célula vazia da matriz.");
+      row.push(cell);
+      if (s[i] === "&") {
+        i++;
+        continue;
+      }
+      rows.push(row);
+      if (s.startsWith(end, i)) {
+        i += end.length;
+        matrixShape(rows);
+        return matrixLine(rows);
+      }
+      if (!s.startsWith(rowEnd, i)) break;
+      i += rowEnd.length;
+      row = [];
+    }
+    throw new Error("Matriz incompleta.");
   }
   function group(depth: number): string {
     while (s[i] === " ") i++;
@@ -136,6 +161,8 @@ export function fromLatex(latex: string, semantic = false): string {
     if (cmd === "begin") {
       const environment = group(depth);
       if (environment === "cases") return " " + readCases(depth);
+      if (["matrix", "bmatrix", "pmatrix"].includes(environment))
+        return (adjacent ? " * " : "") + readMatrix(depth, environment);
       throw new Error("Ambiente LaTeX ainda não suportado: " + environment + ".");
     }
     if (cmd === "htmlData") {
@@ -222,10 +249,10 @@ export function fromLatex(latex: string, semantic = false): string {
     if (word !== undefined) return word;
     throw new Error("Comando LaTeX ainda não suportado: \\" + cmd + ".");
   }
-  function read(braced: boolean, depth: number, cell = false): string {
+  function read(braced: boolean, depth: number, cellEnd?: string): string {
     let out = "";
     while (i < s.length) {
-      if (cell && (s[i] === "&" || s.startsWith(rowEnd, i) || s.startsWith(casesEnd, i)))
+      if (cellEnd && (s[i] === "&" || s.startsWith(rowEnd, i) || s.startsWith(cellEnd, i)))
         return out;
       const c = s[i++];
       if (c === "}") {

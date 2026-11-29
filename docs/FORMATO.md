@@ -69,6 +69,8 @@ Uma expressão por trechos usa o nó `{ "cases": [...], "otherwise": ... }` em `
 
 Em `syntax.expression`, um vetor usa o nó `{ "vector": [...] }` com os elementos na ordem da fonte. Um acesso usa `{ "collection": ..., "index": ... }`. O índice é avaliado no contexto da memória, conforme `indexBase`. Uma referência a um nome literal como `v_1` continua usando `{ "symbol": "v_1" }`.
 
+Uma matriz usa `{ "matrix": [[...], [...]] }` em `syntax.expression`, com um vetor de células por linha. Um acesso `A[i; j]` grava `i` em `index` e `j` em `column`. Ambos seguem `indexBase`. A atribuição conjunta grava os nomes em `syntax.targets`, em ordem, com `syntax.name` nulo. As células e a atribuição continuam editáveis em `source`.
+
 Um rascunho linear incompleto guarda a fonte original. Um rascunho visual guarda o LaTeX do MathLive em `source` e traz `sourceFormat: "latex"`. Ambos podem ser reabertos no editor. A árvore é publicada quando a fórmula tem representação. [Gramática da folha](GRAMATICA.md)
 
 ## Papéis dos símbolos e apresentação

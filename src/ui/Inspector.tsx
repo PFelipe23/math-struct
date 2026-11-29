@@ -386,6 +386,7 @@ export function Inspector({
                       <Eye size={13} /> Resultado
                     </span>
                     <strong>{r.display}</strong>
+                    {r.matrixSize && <small>Matriz {r.matrixSize.height} × {r.matrixSize.width}</small>}
                     {r.temperatureKind && (
                       <small>
                         {r.temperatureKind === "absolute"

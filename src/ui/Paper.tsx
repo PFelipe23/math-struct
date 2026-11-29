@@ -96,7 +96,7 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
     !b.substitution &&
     (!b.unit || cleanUnit(literal[1] ?? "") === cleanUnit(b.unit)),
   );
-  const valueLatex = r?.vectorLatex ??
+  const valueLatex = r?.collectionLatex ??
     (r?.number === undefined ? "" : texValue(r.number, r.unit ?? "", b.precision));
   return (
     <>

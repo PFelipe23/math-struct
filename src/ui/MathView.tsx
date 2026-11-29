@@ -16,6 +16,13 @@ import { SymbolTools } from "./SymbolTools";
 import { DEFAULT_INDEX_BASE, type Worksheet, type MathAppearance } from "../core/model";
 import { prettyName, statement, tree } from "../core/syntax";
 import { fromLatex } from "../core/latex";
+import {
+  matrixDraftFrom,
+  matrixDraftSource,
+  MatrixEditor,
+  validateMatrixDraft,
+  type MatrixDraft,
+} from "./MatrixEditor";
 
 export const PrintMath = createContext(false);
 declare global {
@@ -88,8 +95,15 @@ export function VisualEditor({
   const [error, setError] = useState(""),
     [ready, setReady] = useState(false);
   const [linear, setLinear] = useState(source),
-    [mode, setMode] = useState<"visual" | "linear">(
-      target.linear ? "linear" : "visual",
+    [cellDraft, setCellDraft] = useState<MatrixDraft | null>(() => {
+      try {
+        return matrixDraftFrom(sourceFormat === "latex" ? fromLatex(source, true) : source, false);
+      } catch {
+        return null;
+      }
+    }),
+    [mode, setMode] = useState<"visual" | "linear" | "matrix">(
+      target.linear ? "linear" : cellDraft ? "matrix" : "visual",
     );
   const [liveDraft, setLiveDraft] = useState({ source, sourceFormat });
   const [globalsOpen, setGlobalsOpen] = useState(false);
@@ -153,12 +167,14 @@ export function VisualEditor({
   }, [mode]);
   function value() {
     if (mode === "linear") return linear;
+    if (mode === "matrix") return matrixDraftSource(cellDraft!);
     const latex = field.current?.getValue() ?? "";
     return !rawLatex.current && latex === initialLatex.current
       ? draft.current
       : fromLatex(latex, true);
   }
   function read() {
+    if (mode === "matrix") validateMatrixDraft(cellDraft!, firstIndex);
     const s = value();
     if (s.length > 1200) throw new Error("A equação excede 1200 caracteres.");
     if (s.trim()) tree(statement(s).body);
@@ -166,7 +182,7 @@ export function VisualEditor({
   }
   function keepDraft() {
     const raw = mode === "visual";
-    let content = linear;
+    let content = mode === "matrix" ? matrixDraftSource(cellDraft!) : linear;
     if (raw) {
       const latex = field.current?.getValue() ?? "";
       content =
@@ -187,6 +203,7 @@ export function VisualEditor({
     if (mode === next) return;
     try {
       const nextSource = value();
+      if (mode === "matrix" && next === "visual") validateMatrixDraft(cellDraft!, firstIndex);
       if (next === "visual" && nextSource.trim())
         expressionLatex(nextSource, undefined, true);
       rawLatex.current = false;
@@ -228,6 +245,22 @@ export function VisualEditor({
     setLiveDraft(draft);
     onDraft(draft);
   }
+  function updateMatrix(next: MatrixDraft) {
+    setCellDraft(next);
+    setError("");
+    const patch = { source: matrixDraftSource(next), sourceFormat: undefined };
+    setLiveDraft(patch);
+    onDraft(patch);
+  }
+  function openMatrix() {
+    try {
+      updateMatrix(matrixDraftFrom(value(), true)!);
+      setMode("matrix");
+      setReady(false);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   function insertToken(linearToken: string, latex: string, insideCall = false) {
     if (mode === "visual") {
       field.current?.insert(latex);
@@ -255,7 +288,8 @@ export function VisualEditor({
       {...actions}
       name="Editor de equação"
       read={read}
-      toggleNotation={() => toggle(mode === "visual" ? "linear" : "visual")}
+      multiline={mode === "matrix"}
+      toggleNotation={() => toggle(mode === "linear" ? "visual" : "linear")}
       continueEditing={() => onNext?.(mode === "linear")}
       notice={error}
       recovery={
@@ -263,7 +297,7 @@ export function VisualEditor({
           Guardar rascunho
         </button>
       }
-      ready={mode === "linear" || ready}
+      ready={mode !== "visual" || ready}
       tools={
         <>
           {(["visual", "linear"] as const).map((m) => (
@@ -281,6 +315,10 @@ export function VisualEditor({
         </>
       }
     >
+      {mode === "matrix" ? (
+        <MatrixEditor draft={cellDraft!} base={firstIndex} onChange={updateMatrix} />
+      ) : (
+        <>
       {mode === "visual" ? (
         <>
           <div
@@ -481,6 +519,17 @@ export function VisualEditor({
         regionId={target.id}
         onChange={changeRole}
       />
+      <details className="math-symbols">
+        <summary>Matrizes</summary>
+        <p>Use [[1; 2]; [3; 4]] ou abra a grade para inserir e editar as células desta região.</p>
+        <div className="palette">
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={openMatrix}>
+            Abrir editor de células
+          </button>
+        </div>
+      </details>
+        </>
+      )}
     </EditorFrame>
   );
 }

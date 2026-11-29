@@ -46,9 +46,14 @@ function dependencies(
     node.vector.forEach(read);
     return;
   }
+  if ("matrix" in node) {
+    node.matrix.forEach((row) => row.forEach(read));
+    return;
+  }
   if ("collection" in node) {
     read(node.collection);
     read(node.index);
+    if (node.column) read(node.column);
     return;
   }
   if ("call" in node && node.call === ROOT_FUNCTION) {

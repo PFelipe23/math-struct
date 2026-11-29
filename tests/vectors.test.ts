@@ -160,8 +160,8 @@ describe("vetores na memória de cálculo", () => {
     expect(step?.cause?.formula).toContain("\\boxed");
   });
 
-  it("recusa construções de matriz e acessos incompatíveis com vetores", () => {
-    for (const source of ["[]", "[[1; 2]; [3; 4]]", "v[1; 2]", "v.length", "v[1:3]"]) {
+  it("recusa vetores vazios e acessos incompatíveis com vetores", () => {
+    for (const source of ["[]", "v[1; 2]", "v.length", "v[1:3]"]) {
       const r = calculate(memory("v := [1; 2]", source));
       expect(r.get("1")?.error, source).toBeTruthy();
     }

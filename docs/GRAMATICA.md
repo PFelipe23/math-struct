@@ -97,6 +97,25 @@ Com nenhuma região selecionada, abra o **Inspetor** e escolha **Base dos índic
 
 Quando o fator à direita é exibido como um vetor entre colchetes, o produto mantém o ponto mesmo com a opção **Sem sinal**. Assim, o produto não se confunde com um acesso por índice.
 
+## Editar matrizes e operar com linhas e colunas
+
+Na entrada linear, escreva `A := [[1; 2; 3]; [4; 5; 6]]`. Cada par interno de colchetes é uma linha. Use ponto e vírgula para separar células e linhas, inclusive quando uma célula tem vírgula decimal, como em `[[1,25; 2]; [3; 4]]`. Uma matriz de uma única linha conserva os colchetes duplos, diferentemente de um vetor.
+
+| Escrita em uma memória de base 1 | Efeito |
+|---|---|
+| `A[2; 1]` | Lê a célula da segunda linha e primeira coluna, que vale **4**. |
+| `transposta(A)` | Troca linhas por colunas e devolve uma matriz **3 × 2**. |
+| `linha(A; 1)` | Extrai `[[1; 2; 3]]` como matriz **1 × 3**. |
+| `coluna(A; 2)` | Extrai `[[2]; [5]]` como matriz **2 × 1**. |
+| `A * transposta(A)` | Calcula o produto matricial, que tem dimensão **2 × 2** neste exemplo. |
+| `[u; v] := coluna(A; 2)` | Define `u = 2` e `v = 5` na mesma operação. |
+
+O editor abre uma matriz literal em uma grade de células. Em uma equação nova, abra **Matrizes → Abrir editor de células** para começar com uma grade 2 × 2. As setas para cima e para baixo percorrem a coluna. As laterais mudam de célula ao chegar ao início ou fim do texto. **Tab** percorre as células, **Ctrl/⌘+Enter** aplica a região e **Ctrl/⌘+Z** desfaz uma edição dentro da grade. Os comandos de inserção e exclusão usam a linha ou coluna da célula selecionada. Os cabeçalhos seguem a base 0 ou 1 da memória.
+
+Cada matriz precisa ser retangular, ter células preenchidas e usar grandezas da mesma dimensão. Por exemplo, `1 kN` e `2000 N` são compatíveis. Use zero com a mesma unidade das outras células quando a matriz tiver unidade. As duas matrizes de um produto podem ter unidades diferentes, e o resultado conserva a unidade composta. O número de colunas da primeira deve ser igual ao número de linhas da segunda.
+
+A atribuição conjunta com `:=` aceita um vetor, uma linha ou uma coluna com exatamente a quantidade de nomes distintos à esquerda. Os valores são lidos na ordem dos elementos e só são publicados depois da validação. Se a forma for incompatível, as definições anteriores não são modificadas.
+
 ## Consultar e escolher o papel de um símbolo
 
 O inspetor lista **Símbolos da expressão**, com o papel de cada nome e acesso à definição efetivamente usada. Distingue variável, parâmetro local, função da memória, função nativa, unidade, constante e nome ainda indisponível. Uma função conserva as origens capturadas no ponto de sua definição; se duas versões de um nome participam do resultado, ambas aparecem na consulta.
