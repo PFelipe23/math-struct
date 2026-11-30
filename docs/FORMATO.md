@@ -60,6 +60,9 @@ Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar co
 | `table` | `mode`, `target`, `columns` e `rows`. A origem pode ser entrada manual (`input`) ou resultado vinculado (`result`) |
 | `image` | `height` e `src`. Aceita PNG, JPEG e WebP incorporados e os croquis internos `sketch:beam` e `sketch:oscillator` |
 | `summary` | `target` identifica a equação que fornece o resultado. Um vínculo externo colado em outra memória conserva o ID anterior em `missingTarget` e mantém `target` vazio até a escolha da nova origem |
+| `verification` | `operator` é um de `<=`, `<`, `>=`, `>`, `==` e `!=`. Cada lado (`left` e `right`) indica uma expressão (`{ "mode": "expression", "expression": "Sd" }`) ou uma equação anterior (`{ "mode": "result", "target": "id-da-equação" }`) |
+
+Uma verificação não guarda valores calculados, relação nem conclusão. Eles são recalculados a partir das origens ao abrir a memória. Ao colar em outra memória, os alvos das equações copiadas com a verificação são remapeados. Para um alvo externo, `target` fica vazio e `missingTarget` guarda a identificação antiga até que outra origem seja selecionada. Arquivos com a região `verification` requerem uma versão que reconheça esse tipo.
 
 A expressão `source` é a origem editável. Ao salvar uma equação reconhecida, o escritor também inclui `syntax`, com `name`, `parameters` e `expression`. Os nós da expressão representam número (`n`), nome (`symbol`), unidade explícita (`unit`), operação (`op` e `args`) ou chamada (`call` e `args`). Uma região em edição pode ter uma expressão incompleta. O leitor reconstrói a árvore a partir de `source`.
 

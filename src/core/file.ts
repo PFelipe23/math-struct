@@ -7,6 +7,7 @@ import {
 } from "./paper";
 import { MAX_CELL_LENGTH, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, tableColumnIdentifier } from "./table";
 import { formulaSyntax } from "./syntax";
+import { isVerificationOperator, type VerificationOperand } from "./verification";
 import { MAX_CUSTOM_UNITS, MAX_UNIT_SYMBOL, MAX_UNIT_REFERENCE, resolveUnits } from "./units";
 import {
   BODY_HEIGHT,
@@ -55,6 +56,23 @@ function documentId(value: unknown) {
   const id = str(value, 100);
   if (!id) throw new Error("Identificador da memória vazio.");
   return id;
+}
+
+function readVerificationOperand(value: unknown): VerificationOperand {
+  const operand = obj(value);
+  if (operand.mode === "expression")
+    return { mode: "expression", expression: str(operand.expression) };
+  if (operand.mode === "result") {
+    const target = str(operand.target, 100);
+    return {
+      mode: "result",
+      target,
+      ...(!target && operand.missingTarget !== undefined
+        ? { missingTarget: str(operand.missingTarget, 100) }
+        : {}),
+    };
+  }
+  throw new Error("Origem de verificação inválida no arquivo.");
 }
 
 function readBlock(
@@ -188,6 +206,17 @@ function readBlock(
         ...(!target && b.missingTarget !== undefined
           ? { missingTarget: str(b.missingTarget, 100) }
           : {}),
+      };
+    }
+    case "verification": {
+      if (!isVerificationOperator(b.operator))
+        throw new Error("Operador de verificação inválido no arquivo.");
+      return {
+        ...base,
+        kind: b.kind,
+        left: readVerificationOperand(b.left),
+        operator: b.operator,
+        right: readVerificationOperand(b.right),
       };
     }
     default:

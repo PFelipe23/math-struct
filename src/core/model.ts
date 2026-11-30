@@ -1,5 +1,6 @@
 import { paperGeometry, type PaperGeometry, type PrintSettings } from "./paper";
 import type { TableColumn } from "./table";
+import { expressionOperand, type VerificationOperand, type VerificationOperator } from "./verification";
 export const PAGE_WIDTH = 794;
 export const PAGE_HEIGHT = 1123;
 export const BODY_WIDTH = 682;
@@ -71,7 +72,13 @@ export interface DataTable extends Base {
   columns: TableColumn[];
   rows: string[][];
 }
-export type Block = Equation | Note | Plot | Figure | Summary | DataTable;
+export interface Verification extends Base {
+  kind: "verification";
+  left: VerificationOperand;
+  operator: VerificationOperator;
+  right: VerificationOperand;
+}
+export type Block = Equation | Note | Plot | Figure | Summary | DataTable | Verification;
 export interface PageBreak {
   id: string;
   name: string;
@@ -200,6 +207,7 @@ export function blockHeight(b: Block) {
     return lines * (heading ? 26 : 22) + 4 * (text.split("\n").length - 1);
   }
   if (b.kind === "summary") return 70;
+  if (b.kind === "verification") return 155;
   if (b.kind === "table") return 98 + Math.min(b.mode === "input" ? b.rows.length : 4, 4) * 25;
   return b.substitution ? 91 : 69;
 }
@@ -211,6 +219,7 @@ export function createBlock(kind: BlockKind, x: number, y: number): Block {
     image: 300,
     summary: 320,
     table: 430,
+    verification: 460,
   };
   const w = widths[kind];
   const base = {
@@ -248,6 +257,8 @@ export function createBlock(kind: BlockKind, x: number, y: number): Block {
       return { ...base, kind, src: "", height: 120 };
     case "summary":
       return { ...base, kind, target: "" };
+    case "verification":
+      return { ...base, kind, left: expressionOperand(), operator: "<=", right: expressionOperand() };
     case "table":
       return {
         ...base, kind, label: "Tabela de dados", mode: "input", target: "",

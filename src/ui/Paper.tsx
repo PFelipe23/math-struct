@@ -38,6 +38,7 @@ import { MathView, PrintMath, VisualEditor } from "./MathView";
 import { TablePreview } from "./TableEditor";
 import { RootReportView } from "./RootReport";
 import { LinearSystemReportView } from "./LinearSystemReport";
+import { VerificationView } from "./VerificationView";
 import {
   TextEditor,
   textRange,
@@ -599,7 +600,7 @@ export function RegionLayer({
             data-region={b.id}
             tabIndex={onSelect ? 0 : undefined}
             role={onSelect ? "group" : undefined}
-            aria-label={b.label || (b.kind === "text" ? b.text : b.kind)}
+            aria-label={b.label || (b.kind === "text" ? b.text : b.kind === "verification" ? "Verificação" : b.kind)}
             aria-description={
               b.scratch ? "Rascunho omitido do relatório" : undefined
             }
@@ -822,7 +823,15 @@ export function RegionLayer({
                     )}
                   </div>
                 )}
-                {r?.error && (
+                {b.kind === "verification" && (
+                  <VerificationView
+                    block={b}
+                    report={r?.verification}
+                    title={label || <strong data-edit-field="label">{b.label || "Verificação"}</strong>}
+                    onJump={onJump}
+                  />
+                )}
+                {r?.error && b.kind !== "verification" && (
                   <div className="formula-error">
                     <TriangleAlert size={13} />
                     {r.error}

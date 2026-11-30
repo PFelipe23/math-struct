@@ -755,6 +755,45 @@ button.primary:hover:not(:disabled) {
 .linked button {
   color: #6854a0;
 }
+.verification-card {
+  border: 1px solid #748090;
+  border-radius: 5px;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #20242b;
+  overflow-wrap: anywhere;
+}
+.verification-title { font-size: 13px; }
+.verification-card p { margin: 4px 0; }
+.verification-origin { font-size: 11px; }
+.verification-origin button {
+  display: inline;
+  padding: 0;
+  font-size: inherit;
+  color: #43387d;
+  text-align: start;
+  text-decoration: underline;
+}
+.verification-origin button svg { vertical-align: middle; margin-inline-start: 3px; }
+.verification-card .verification-conclusion {
+  border-top: 1px solid #9fa6b0;
+  margin-bottom: 0;
+  padding-top: 4px;
+}
+.verification-error { font-style: italic; }
+.verification-field {
+  border: 1px solid var(--line);
+  min-width: 0;
+  border-radius: 4px;
+  margin: 0 0 8px;
+  padding: 0 6px;
+}
+.verification-field legend { font-size: 11px; }
+@media print {
+  .verification-card { color: black; border-color: #444; }
+  .verification-card .verification-conclusion { border-color: #444; }
+}
 .inspector {
   flex-basis: 260px;
   border-right: 0;

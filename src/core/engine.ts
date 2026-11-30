@@ -14,8 +14,9 @@ import {
   thermalValue,
   type Temperature,
 } from "./temperature";
-import type { Block, DataTable, Equation, IndexBase, Plot, Worksheet } from "./model";
+import type { Block, DataTable, Equation, IndexBase, Plot, Verification, Worksheet } from "./model";
 import { DEFAULT_INDEX_BASE, ordered } from "./model";
+import { verificationSymbols, type VerificationReport, type VerificationSide } from "./verification";
 import { adaptiveSamples } from "./plotSampling";
 import { rangeLength, type IterationName } from "./iteration";
 import {
@@ -233,6 +234,7 @@ export interface Result extends DefinitionReferences {
   diagnostic?: DiagnosticStep;
   plot?: Curve;
   table?: TableData;
+  verification?: VerificationReport;
 }
 export interface Curve {
   domain: readonly [number, number];
@@ -1826,6 +1828,109 @@ function graph(b: Plot, scope: Scope, indexBase: IndexBase): Result {
   }
   return result;
 }
+function verification(
+  block: Verification,
+  scope: Scope,
+  indexBase: IndexBase,
+  results: ReadonlyMap<string, Result>,
+  byId: ReadonlyMap<string, Block>,
+): Result {
+  const report: VerificationReport = {
+    status: "indeterminate",
+    left: { origins: [] },
+    right: { origins: [] },
+  };
+  const result: Result = {
+    latex: "",
+    symbols: [],
+    dependencies: new Map(),
+    definitionIds: new Set(),
+    verification: report,
+  };
+  function readOperand(side: VerificationSide): Quantity | undefined {
+    const operand = block[side];
+    const row = report[side];
+    const refs: DefinitionReferences = { symbols: [], dependencies: new Map(), definitionIds: new Set() };
+    try {
+      let value: Value;
+      if (operand.mode === "expression") {
+        if (!operand.expression.trim()) throw new Error("Informe uma expressão.");
+        const root = tree(operand.expression, scope.units?.names);
+        value = visit(root, scope, refs, { left: 6000 }, indexBase, { root, regionId: block.id });
+      } else {
+        const origin = byId.get(operand.target);
+        if (origin?.kind !== "equation")
+          throw new Error(operand.target || operand.missingTarget
+            ? "Equação de origem ausente. Escolha outro resultado."
+            : "Escolha uma equação de origem.");
+        recordDefinition(refs, origin.id, origin.id);
+        const prior = results.get(origin.id);
+        if (!prior) throw new Error("A equação de origem precisa estar antes da verificação.");
+        if (prior.error)
+          throw new InvalidBinding("A equação de origem contém erro.", prior.diagnostic);
+        if (prior.value === undefined) throw new Error("A equação de origem não tem um resultado.");
+        value = prior.value;
+      }
+      const quantity = scalar(value, "Use um valor escalar ou selecione um elemento da coleção.");
+      row.quantity = measure(quantity, "", scope.units);
+      return quantity;
+    } catch (error) {
+      row.error = message(error);
+      if (!result.error) {
+        recordError(result, error, block.id);
+        result.error = verificationSymbols[side] + " — " + row.error;
+        result.diagnostic = {
+          ...result.diagnostic!,
+          message: result.error,
+          ...(error instanceof InvalidBinding && error.causeStep ? { cause: error.causeStep } : {}),
+        };
+      }
+    } finally {
+      refs.symbols.forEach((symbol) => recordSymbol(result, symbol));
+      refs.dependencies.forEach((id, name) => recordDefinition(result, name, id));
+      for (const id of refs.definitionIds) {
+        result.definitionIds.add(id);
+        const source = byId.get(id);
+        if (!source) continue;
+        row.origins.push({
+          id,
+          label: source.label,
+          ...(source.kind === "equation" ? { source: source.source } : {}),
+          ...(source.scratch ? { scratch: true } : {}),
+        });
+      }
+    }
+  }
+  const left = readOperand("left");
+  const right = readOperand("right");
+  if (left === undefined || right === undefined) return result;
+  try {
+    if (!compatibleQuantity(left, right))
+      throw new Error("Unidades incompatíveis na verificação. Confira as dimensões dos dois valores.");
+    // Use kelvin for both absolute readings, so the displayed quantities use
+    // the same origin as the quotient (zero in Celsius is not zero kelvin).
+    const unit = isTemperature(right) && right.kind === "absolute" ? "K" : report.right.quantity!.u;
+    const shownLeft = measure(left, unit, scope.units);
+    const shownRight = measure(right, unit, scope.units);
+    if (!Number.isFinite(shownLeft.n) || !Number.isFinite(shownRight.n))
+      throw new Error("Os valores excedem a faixa numérica na unidade da comparação.");
+    report.left.quantity = shownLeft;
+    report.right.quantity = shownRight;
+    const denominator = baseCoordinate(right);
+    if (denominator === 0)
+      throw new Error("Relação S/R indefinida. O valor de R é zero.");
+    const ratio = baseCoordinate(left) / denominator;
+    if (!Number.isFinite(ratio))
+      throw new Error("Relação S/R indefinida. O quociente excede a faixa numérica.");
+    report.status = compare(block.operator, left, right) ? "pass" : "fail";
+    report.ratio = ratio;
+  } catch (error) {
+    recordError(result, error, block.id);
+    report.error = result.error;
+  }
+  return result;
+}
+
 function tableResult(id: string, error?: string, table?: TableData): Result {
   return {
     latex: "",
@@ -1928,6 +2033,7 @@ export function calculate({
 }: CalculationDocument) {
   const results = new Map<string, Result>();
   const regions = ordered(blocks);
+  const byId = new Map(regions.map((block) => [block.id, block]));
   const headers = declarations(regions);
   const units = resolveUnits(customUnits);
   const { scope, results: globalResults } = globalScope(
@@ -1938,6 +2044,8 @@ export function calculate({
     if (b.kind === "equation")
       results.set(b.id, globalResults.get(b.id) ?? run(b));
     if (b.kind === "plot") results.set(b.id, graph(b, scope, indexBase));
+    if (b.kind === "verification")
+      results.set(b.id, verification(b, scope, indexBase, results, byId));
   }
   // Linked results may precede their source on the sheet.
   const equations = new Map(regions.filter((b) => b.kind === "equation").map((b) => [b.id, b]));
