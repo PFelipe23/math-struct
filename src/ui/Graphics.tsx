@@ -1,5 +1,11 @@
 import { useId, useState } from "react";
-import { branchLabel, numberText, type Curve } from "../core/engine";
+import {
+  branchLabel,
+  numberText,
+  type Curve,
+  type EvaluatedSeries,
+} from "../core/engine";
+import type { PlotMarker } from "../core/model";
 import { plotCoordinate, plotFraction } from "../core/plotSampling";
 
 export function Sketch({ kind }: { kind: string }) {
@@ -91,19 +97,139 @@ export function Sketch({ kind }: { kind: string }) {
     </svg>
   );
 }
+const palette = [
+  "#5c4abb",
+  "#08747b",
+  "#a74526",
+  "#315997",
+  "#8d3c72",
+  "#576735",
+];
+const dashes = { solid: undefined, dash: "9 5", dot: "2 4", none: undefined };
+
+function PlotMarkerShape({
+  shape,
+  x,
+  y,
+  size = 3,
+}: {
+  shape: PlotMarker;
+  x: number;
+  y: number;
+  size?: number;
+}) {
+  if (shape === "circle")
+    return <circle cx={x} cy={y} r={size} fill="currentColor" />;
+  if (shape === "square")
+    return (
+      <rect
+        x={x - size}
+        y={y - size}
+        width={size * 2}
+        height={size * 2}
+        fill="currentColor"
+      />
+    );
+  if (shape === "triangle")
+    return (
+      <path
+        d={`M${x} ${y - size}L${x + size} ${y + size}H${x - size}Z`}
+        fill="currentColor"
+      />
+    );
+  if (shape === "diamond")
+    return (
+      <path
+        d={`M${x} ${y - size}L${x + size} ${y}L${x} ${y + size}L${x - size} ${y}Z`}
+        fill="currentColor"
+      />
+    );
+  return null;
+}
+
+export function PlotLegend({ series }: { series: readonly EvaluatedSeries[] }) {
+  return (
+    <ul className="plot-legend" aria-label="Legenda das séries">
+      {series.map(({ configuration, curve, error }, i) => {
+        const { id, name, line, marker, visible } = configuration;
+        return (
+          <li key={id}>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 32 12"
+              className="plot-ink"
+              style={{ color: palette[i % palette.length] }}
+            >
+              {line !== "none" && (
+                <path
+                  d="M1 6H31"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeDasharray={dashes[line]}
+                />
+              )}
+              <PlotMarkerShape shape={marker} x={16} y={6} />
+            </svg>
+            <div>
+              <strong>{name || "Série " + (i + 1)}</strong>
+              <small>
+                {error ||
+                  (curve
+                    ? `${curve.pairs} pares`
+                    : visible
+                      ? "Sem dados"
+                      : "Oculta")}
+              </small>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function Chart({
   curve,
+  series,
   width,
   variable,
 }: {
   curve: Curve;
+  series?: readonly EvaluatedSeries[];
   width: number;
   variable: string;
 }) {
-  const id = "g" + useId().replace(/:/g, ""),
-    [hover, setHover] = useState<number | null>(null);
-  const pts = curve.points.filter(
-    (p): p is readonly [number, number] => p !== null,
+  const id = "g" + useId().replace(/:/g, "");
+  const [hover, setHover] = useState<number | null>(null);
+  const traces = series
+    ? series.flatMap(({ configuration, curve }, index) =>
+        curve
+          ? [
+              {
+                curve,
+                id: configuration.id,
+                name: configuration.name || "Série " + (index + 1),
+                line: configuration.line,
+                marker: configuration.marker,
+                color: palette[index % palette.length],
+              },
+            ]
+          : [],
+      )
+    : ([
+        {
+          curve,
+          id,
+          name: "",
+          line: "solid",
+          marker: "none",
+          color: palette[0],
+        },
+      ] as const);
+  const samples = traces.flatMap((trace) =>
+    trace.curve.points.flatMap((point, i) =>
+      point ? [{ point, branches: trace.curve.branches?.[i], trace }] : [],
+    ),
   );
   const W = Math.max(170, width - 12),
     H = 165,
@@ -112,78 +238,91 @@ export function Chart({
     t = 15,
     bot = 34;
   const [xmin, xmax] = curve.domain;
-  const low = Math.min(0, ...pts.map((p) => p[1])),
-    high = Math.max(0, ...pts.map((p) => p[1]));
-  const ymin = low === high ? low - 1 : low,
-    ymax = low === high ? high + 1 : high;
-  const X = (x: number) => l + plotFraction(x, xmin, xmax) * (W - l - r),
-    Y = (y: number) => t + (1 - plotFraction(y, ymin, ymax)) * (H - t - bot);
-  const chunks: (readonly [number, number])[][] = [];
-  let line: (readonly [number, number])[] = [];
-  for (const p of curve.points) {
-    if (p) line.push(p);
-    else if (line.length) {
-      chunks.push(line);
-      line = [];
-    }
-  }
-  if (line.length) chunks.push(line);
-  const marked = hover === null ? null : curve.points[hover];
-  const last = curve.points.length - 1;
-  const markedBranches = (hover === null ? undefined : curve.branches?.[hover])
-    ?.map(branchLabel).join(", ");
-  const markedValue = marked && [numberText(marked[1]), curve.yUnit].filter(Boolean).join(" ");
-  const markedText = [markedValue, markedBranches].filter(Boolean).join(" · ");
-  const nearRight = marked && X(marked[0]) > W / 2;
+  const padding = Math.max(1, Math.abs(xmin) * 0.1);
+  const xlo =
+    xmin === xmax ? Math.max(-Number.MAX_VALUE, xmin - padding) : xmin;
+  const xhi = xmin === xmax ? Math.min(Number.MAX_VALUE, xmax + padding) : xmax;
+  const low = samples.reduce((min, { point }) => Math.min(min, point[1]), 0);
+  const high = samples.reduce((max, { point }) => Math.max(max, point[1]), 0);
+  const ymin = low === high ? low - 1 : low;
+  const ymax = low === high ? high + 1 : high;
+  const X = (x: number) => l + plotFraction(x, xlo, xhi) * (W - l - r);
+  const Y = (y: number) =>
+    t + (1 - plotFraction(y, ymin, ymax)) * (H - t - bot);
+  const marked = hover === null ? undefined : samples[hover];
+  const keyboard = Boolean(series || curve.branches);
+  const markedBranches = marked?.branches?.map(branchLabel).join(", ");
+  const markedValue =
+    marked &&
+    [numberText(marked.point[1]), curve.yUnit].filter(Boolean).join(" ");
+  const markedText = [marked?.trace.name, markedValue, markedBranches]
+    .filter(Boolean)
+    .join(" · ");
+  const nearRight = marked && X(marked.point[0]) > W / 2;
   return (
     <svg
       className="chart"
       viewBox={`0 0 ${W} ${H}`}
       role="img"
       aria-label={`Gráfico XY, ${variable} de ${numberText(xmin)} a ${numberText(xmax)} ${curve.xUnit}, valores entre ${numberText(low)} e ${numberText(high)} ${curve.yUnit}`}
-      aria-description={curve.branches && (marked
-        ? `${variable} = ${numberText(marked[0])} · ${markedText}`
-        : "Use as setas para consultar as amostras e os ramos." )}
-      tabIndex={curve.branches ? 0 : undefined}
+      aria-description={
+        keyboard
+          ? marked
+            ? `${variable} = ${numberText(marked.point[0])} · ${markedText}`
+            : "Use as setas para consultar as amostras."
+          : undefined
+      }
+      tabIndex={keyboard ? 0 : undefined}
       onFocus={() => {
-        if (curve.branches && hover === null) setHover(curve.points.findIndex(Boolean));
+        if (keyboard && hover === null) setHover(0);
       }}
       onBlur={() => setHover(null)}
       onKeyDown={(e) => {
-        if (!curve.branches || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+        if (
+          !keyboard ||
+          !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)
+        )
+          return;
         e.preventDefault();
         e.stopPropagation();
-        const direction = e.key === "ArrowLeft" || e.key === "End" ? -1 : 1;
-        const start = e.key === "Home" ? 0 : e.key === "End" ? last : (hover ?? 0) + direction;
-        for (let i = start; i >= 0 && i <= last; i += direction) {
-          if (!curve.points[i]) continue;
-          setHover(i);
-          break;
-        }
+        const last = samples.length - 1;
+        const requested =
+          e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? last
+              : (hover ?? 0) + (e.key === "ArrowLeft" ? -1 : 1);
+        setHover(Math.max(0, Math.min(last, requested)));
       }}
       onPointerMove={(e) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const pointerX = ((e.clientX - rect.left) * W) / rect.width;
-        let closest: number | null = null;
-        let distance = Infinity;
-        curve.points.forEach((point, index) => {
-          if (!point) return;
-          const distanceToPoint = Math.abs(pointerX - X(point[0]));
-          if (distanceToPoint < distance) {
+        const transform = e.currentTarget.getScreenCTM();
+        if (!transform) return;
+        const pointer = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+          transform.inverse(),
+        );
+        let closest: number | null = null,
+          distance = Infinity;
+        samples.forEach(({ point }, index) => {
+          const dx = X(point[0]) - pointer.x;
+          const dy = series ? Y(point[1]) - pointer.y : 0;
+          const next = dx * dx + dy * dy;
+          if (next < distance) {
             closest = index;
-            distance = distanceToPoint;
+            distance = next;
           }
         });
         setHover(closest);
       }}
       onPointerLeave={() => setHover(null)}
     >
-      <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop stopColor="#6251cc" stopOpacity=".21" />
-          <stop offset="1" stopColor="#7469d9" stopOpacity=".025" />
-        </linearGradient>
-      </defs>
+      {!series && (
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="#6251cc" stopOpacity=".21" />
+            <stop offset="1" stopColor="#7469d9" stopOpacity=".025" />
+          </linearGradient>
+        </defs>
+      )}
       {Array.from({ length: 5 }, (_, i) => {
         const v = plotCoordinate(ymin, ymax, i / 4);
         return (
@@ -199,8 +338,8 @@ export function Chart({
           </g>
         );
       })}
-      {Array.from({ length: 7 }, (_, i) => {
-        const v = plotCoordinate(xmin, xmax, i / 6);
+      {Array.from({ length: xmin === xmax ? 1 : 7 }, (_, i) => {
+        const v = xmin === xmax ? xmin : plotCoordinate(xmin, xmax, i / 6);
         return (
           <g key={i}>
             <path d={`M${X(v)} ${t}V${H - bot}`} stroke="#eeeef4" />
@@ -210,23 +349,66 @@ export function Chart({
           </g>
         );
       })}
-      {chunks.map((chunk, i) => {
-        if (chunk.length === 1) {
-          const [x, y] = chunk[0];
-          return <circle key={i} cx={X(x)} cy={Y(y)} r="1.5" fill="#5c4abb" />;
+      {traces.map((trace) => {
+        const chunks: (readonly [number, number])[][] = [];
+        let points: (readonly [number, number])[] = [];
+        for (const point of trace.curve.points) {
+          if (point) points.push(point);
+          else if (points.length) {
+            chunks.push(points);
+            points = [];
+          }
         }
-        const d = chunk
-          .map((p, j) => (j ? "L" : "M") + X(p[0]) + " " + Y(p[1]))
-          .join(" ");
+        if (points.length) chunks.push(points);
         return (
-          <g key={i}>
-            <path
-              d={
-                d + `L${X(chunk.at(-1)![0])} ${Y(0)}L${X(chunk[0][0])} ${Y(0)}Z`
-              }
-              fill={`url(#${id})`}
-            />
-            <path data-plot-segment="" d={d} fill="none" stroke="#5c4abb" strokeWidth="2.5" />
+          <g
+            key={trace.id}
+            className="plot-ink"
+            data-plot-series={trace.id}
+            style={{ color: trace.color }}
+          >
+            {chunks.map((chunk, i) => {
+              const d = chunk
+                .map(([x, y], j) => (j ? "L" : "M") + X(x) + " " + Y(y))
+                .join(" ");
+              const single = chunk.length === 1;
+              return (
+                <g key={i}>
+                  {!series && !single && (
+                    <path
+                      d={
+                        d +
+                        `L${X(chunk.at(-1)![0])} ${Y(0)}L${X(chunk[0][0])} ${Y(0)}Z`
+                      }
+                      fill={`url(#${id})`}
+                    />
+                  )}
+                  {!single && trace.line !== "none" && (
+                    <path
+                      data-plot-segment=""
+                      d={d}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeDasharray={dashes[trace.line]}
+                    />
+                  )}
+                  {(trace.marker !== "none" || single) &&
+                    chunk.map(([x, y], j) => (
+                      <g key={j} data-plot-marker="">
+                        <PlotMarkerShape
+                          shape={
+                            trace.marker === "none" ? "circle" : trace.marker
+                          }
+                          x={X(x)}
+                          y={Y(y)}
+                          size={trace.marker === "none" ? 1.5 : 3}
+                        />
+                      </g>
+                    ))}
+                </g>
+              );
+            })}
           </g>
         );
       })}
@@ -239,11 +421,20 @@ export function Chart({
       </text>
       {marked && (
         <g>
-          <circle cx={X(marked[0])} cy={Y(marked[1])} r="3.5" fill="#443394" />
+          <circle
+            cx={X(marked.point[0])}
+            cy={Y(marked.point[1])}
+            r="3.5"
+            fill={marked.trace.color}
+          />
           <text
-            x={curve.branches ? X(marked[0]) + (nearRight ? -7 : 7) : Math.min(W - 95, X(marked[0]) + 7)}
-            y={Math.max(12, Y(marked[1]) - 7)}
-            textAnchor={curve.branches && nearRight ? "end" : "start"}
+            x={
+              keyboard
+                ? X(marked.point[0]) + (nearRight ? -7 : 7)
+                : Math.min(W - 95, X(marked.point[0]) + 7)
+            }
+            y={Math.max(12, Y(marked.point[1]) - 7)}
+            textAnchor={keyboard && nearRight ? "end" : "start"}
           >
             {markedText}
           </text>

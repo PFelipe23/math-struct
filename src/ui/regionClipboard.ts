@@ -10,6 +10,7 @@ import {
   createTableColumn,
   MAX_BLOCKS,
   ordered,
+  plotSeries,
   uid,
   type Block,
   type Point,
@@ -53,7 +54,12 @@ export function writeRegions(
         case "plot":
           return [
             b.label || "Gráfico XY",
-            `${b.variable} ∈ [${b.start}, ${b.end}] → ${b.expression}`,
+            ...plotSeries(b).map((series) => {
+              if (series.source === "function")
+                return `${series.variable} ∈ [${series.start}, ${series.end}] → ${series.expression}`;
+              if (series.source === "vectors") return series.name + " · " + series.y;
+              return series.name + " · " + series.xColumn + " → " + series.yColumn;
+            }),
           ].join("\n");
         case "table":
           return b.mode === "result" ? b.label : [
@@ -232,6 +238,26 @@ export function copyRegions(
         expression: remapColumnReferences(b.expression, columnIds),
         start: remapColumnReferences(b.start, columnIds),
         end: remapColumnReferences(b.end, columnIds),
+        ...(b.series && {
+          series: b.series.map((series) => {
+            if (series.source === "columns") return {
+              ...series,
+              xColumn: columnIds.get(series.xColumn) ?? series.xColumn,
+              yColumn: columnIds.get(series.yColumn) ?? series.yColumn,
+            };
+            if (series.source === "vectors") return {
+              ...series,
+              x: remapColumnReferences(series.x, columnIds),
+              y: remapColumnReferences(series.y, columnIds),
+            };
+            return {
+              ...series,
+              expression: remapColumnReferences(series.expression, columnIds),
+              start: remapColumnReferences(series.start, columnIds),
+              end: remapColumnReferences(series.end, columnIds),
+            };
+          }),
+        }),
       };
     return { ...b, ...base };
   });
