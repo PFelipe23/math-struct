@@ -182,6 +182,20 @@ Se houver unidades, o arquivo inclui um registro de unidades logo após o cabeç
 2,5;12,5
 ```
 
+### Interpolar uma curva tabulada
+
+Use `interpolar(X; Y; x)` para obter a ordenada correspondente à consulta `x`. Informe pelo menos dois pares em vetores ou matrizes de uma coluna. Os comprimentos devem ser iguais e as abscissas devem crescer estritamente. As unidades podem variar de escala dentro de cada coleção, como `mm` e `cm`, desde que tenham a mesma dimensão. A consulta precisa ter a dimensão de `X`. O resultado usa a unidade da primeira ordenada, a menos que a região especifique uma unidade de saída.
+
+```text
+X := [0 mm; 2 mm; 4 mm]
+Y := [0 kN; 10 kN; 30 kN]
+interpolar(X; Y; 3 mm)
+```
+
+Entre dois pontos, a função calcula a fração percorrida na abscissa e aplica a mesma fração ao segmento entre as ordenadas. Tanto `3 mm` quanto `0,3 cm` retornam **20 kN**. O domínio inclui os dois extremos. Consultar `4 mm` retorna **30 kN**. Uma consulta ligeiramente fora do intervalo pode ser ajustada ao extremo para compensar o arredondamento de conversões de unidade. Consultas internas são interpoladas. Fora dessa margem, a função mostra os limites do domínio e não extrapola.
+
+Para manter o vínculo com medições, use as referências copiadas da tabela, como `interpolar(dados(colX); dados(colForca); 3 mm)`. Alterar a última força de `30` para `34 kN` recalcula a consulta para **22 kN**. No editor, procure **interpolar** em **Sugestões** e pressione **F1** para consultar a assinatura e inserir o modelo ou o exemplo.
+
 ## Consultar e escolher o papel de um símbolo
 
 O inspetor lista **Símbolos da expressão**, com o papel de cada nome e acesso à definição efetivamente usada. Distingue variável, parâmetro local, função da memória, função nativa, unidade, constante e nome ainda indisponível. Uma função conserva as origens capturadas no ponto de sua definição; se duas versões de um nome participam do resultado, ambas aparecem na consulta.
