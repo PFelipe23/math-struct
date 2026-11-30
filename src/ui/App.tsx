@@ -26,6 +26,7 @@ import {
   LocateFixed,
   Image as ImageIcon,
   Link2,
+  ListChecks,
   ListTree,
   ListX,
   Menu,
@@ -119,6 +120,7 @@ import {
 } from "./regionClipboard";
 import { DraftRecovery } from "./DraftRecovery";
 import { useDocument } from "./useDocument";
+import { verificationSides } from "../core/verification";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
 type Modal = "help" | "examples" | "replace" | "units" | null;
@@ -129,6 +131,7 @@ const instruments = [
   { kind: "plot", name: "Gráfico", Icon: ChartSpline },
   { kind: "image", name: "Imagem", Icon: ImageIcon },
   { kind: "summary", name: "Vínculo", Icon: Link2 },
+  { kind: "verification", name: "Verificação", Icon: ListChecks },
 ] as const;
 function problem(e: unknown) {
   return e instanceof Error ? e.message : String(e);
@@ -262,6 +265,7 @@ export function App() {
           (b.kind === "text" && b.style === "heading") ||
           b.kind === "plot" ||
           b.kind === "table" ||
+          b.kind === "verification" ||
           b.kind === "summary",
       ),
     [free, viewBlocks],
@@ -680,7 +684,13 @@ export function App() {
         setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, first.y)].id);
       });
       if (free) revealRegion(first);
-      if (copies.some((b) => b.kind === "summary" && b.missingTarget))
+      if (copies.some((b) =>
+        (b.kind === "summary" && b.missingTarget) ||
+        (b.kind === "verification" && verificationSides.some((side) => {
+          const operand = b[side];
+          return operand.mode === "result" && operand.missingTarget;
+        })),
+      ))
         setNotice(
           "Há vínculos sem origem. Selecione a equação de origem no inspetor de cada vínculo.",
         );
@@ -794,6 +804,10 @@ export function App() {
     choose(id, false);
     if (b.kind === "table" && field !== "label") {
       setTableEditorId(id);
+      return;
+    }
+    if (b.kind === "verification" && field !== "label") {
+      setInsp(true);
       return;
     }
     if (window.innerWidth < 850) setInsp(false);

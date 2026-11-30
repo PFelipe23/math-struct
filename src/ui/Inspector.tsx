@@ -21,6 +21,13 @@ import type { Result } from "../core/engine";
 import { PLOT_EVALUATION_LIMIT } from "../core/plotSampling";
 import { RootReportView } from "./RootReport";
 import { LinearSystemReportView } from "./LinearSystemReport";
+import {
+  expressionOperand,
+  isVerificationOperator,
+  verificationOperators,
+  verificationSides,
+  verificationSymbols,
+} from "../core/verification";
 
 export const kindName = {
   equation: "Equação",
@@ -29,6 +36,7 @@ export const kindName = {
   image: "Imagem",
   summary: "Resultado vinculado",
   table: "Tabela de dados",
+  verification: "Verificação",
 };
 function Field({
   id,
@@ -142,6 +150,12 @@ export function Inspector({
   const input = (prop: string, value: string) =>
     update({ [prop]: value }, prop);
   const allEquations = ordered(doc.blocks.filter((x) => x.kind === "equation"));
+  const orderedWithVerification = b?.kind === "verification"
+    ? ordered([...allEquations, b])
+    : [];
+  const verificationOrigins = orderedWithVerification
+    .slice(0, orderedWithVerification.findIndex((region) => region.id === b?.id))
+    .filter((region) => region.kind === "equation");
   const nextDefinition = r?.unresolved?.definitionId;
   return (
     <aside className="inspector">
@@ -546,6 +560,65 @@ export function Inspector({
               <button type="button" className="outline wide" onClick={onEdit}>
                 {b.mode === "input" ? "Editar tabela" : "Ver resultados"}
               </button>
+            </>
+          )}
+          {b.kind === "verification" && (
+            <>
+              <label className="field">
+                Critério
+                <select value={b.operator} onChange={(e) => {
+                  const operator = e.target.value;
+                  if (isVerificationOperator(operator)) update({ operator });
+                }}>
+                  {Object.entries(verificationOperators).map(([value, symbol]) => (
+                    <option key={value} value={value}>S {symbol} R</option>
+                  ))}
+                </select>
+              </label>
+              {verificationSides.map((side) => {
+                const operand = b[side];
+                const name = verificationSymbols[side];
+                return (
+                  <fieldset className="verification-field" key={side}>
+                    <legend>{side === "left" ? "S · Valor à esquerda" : "R · Valor à direita"}</legend>
+                    <label className="field">
+                      Fonte de {name}
+                      <select value={operand.mode} onChange={(e) => update({
+                        [side]: e.target.value === "result"
+                          ? { mode: "result", target: "" }
+                          : expressionOperand(),
+                      })}>
+                        <option value="expression">Expressão</option>
+                        <option value="result">Resultado de uma equação anterior</option>
+                      </select>
+                    </label>
+                    {operand.mode === "expression" ? (
+                      <Field label={`Expressão de ${name}`} value={operand.expression} mono
+                        onChange={(expression) => update({ [side]: expressionOperand(expression) }, "verification-" + side)}
+                      />
+                    ) : (
+                      <label className="field">
+                        Equação de origem de {name}
+                        <select value={operand.target} onChange={(e) => update({
+                          [side]: { mode: "result", target: e.target.value },
+                        })}>
+                          <option value="">Selecionar equação</option>
+                          {operand.target && !verificationOrigins.some((origin) => origin.id === operand.target) && (
+                            <option value={operand.target} disabled>Origem indisponível nesta posição</option>
+                          )}
+                          {verificationOrigins.map((origin) => (
+                            <option key={origin.id} value={origin.id}>
+                              {[origin.label, origin.source].filter(Boolean).join(" · ") || "Equação sem expressão"}
+                              {origin.scratch && " · Rascunho"}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </fieldset>
+                );
+              })}
+              <p className="hint">A folha mostra a conclusão e a relação S/R quando ela pode ser calculada.</p>
             </>
           )}
           {b.kind === "summary" && (

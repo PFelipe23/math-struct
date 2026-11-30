@@ -155,6 +155,16 @@ O inspetor mostra o vetor `r = K*u − F`, recalculado com os dados originais e 
 
 O condicionamento é informado por `rcond∞ ≈ 1 / (‖K‖∞·‖K⁻¹‖∞)`. O motor estima a norma do inverso resolvendo os vetores da identidade com a mesma fatoração, sem formar uma matriz inversa. A identidade dá 1. Valores abaixo de `√ε ≈ 1,49×10⁻⁸` disparam um alerta de sensibilidade, mas mantêm a solução. Um resíduo pequeno, nesse caso, não elimina a sensibilidade. Se a matriz for numericamente singular, o motor não publica uma solução e invalida as contas que usam aquele resultado. O método, o indicador e as normas do resíduo também aparecem na prévia de impressão. [Definição de rcond na documentação LAPACK](https://www.netlib.org/lapack/explore-html/d4/daf/group__gecon_ga4f9b830e19e12c7f082ddb497a57af18.html)
 
+## Registrar uma verificação na folha
+
+Insira uma região **Verificação** e escolha o critério no inspetor. S identifica o lado esquerdo e R, o direito. Em cada lado, digite uma expressão escalar ou selecione o resultado de uma equação anterior. A expressão usa as mesmas regras de escopo da folha. O vínculo por resultado acompanha o ID da equação, mesmo se a expressão ou o rótulo mudar. Se a equação for removida ou passar para depois da verificação, o vínculo fica indisponível.
+
+Por exemplo, defina `Sd := 80 kN` e `Rd := 100 kN` nas equações anteriores. Use `Sd` e `Rd` nas expressões da verificação e escolha `S ≤ R`. A folha mostra a relação `0,80` e **Atende**. Com `Sd := 110 kN`, o resultado muda para `1,10` e **Não atende**. Se os valores forem iguais, `≤` inclui o limite e `<` não inclui.
+
+O motor apresenta os valores compatíveis na unidade de R e usa os valores internos e a tolerância das comparações da gramática, sem depender da precisão de exibição das equações. Temperaturas absolutas compatíveis são comparadas e apresentadas em kelvin. A relação sempre é S dividido por R, inclusive para critérios como `S ≥ R`. Se as dimensões forem incompatíveis, uma origem estiver inválida ou a divisão não tiver resultado finito, a conclusão será **Não foi possível avaliar**. Em particular, R igual a zero deixa a relação indefinida, mesmo quando S também é zero.
+
+Os atalhos **Ir à origem** na região levam à equação ou tabela consultada. Na impressão, o critério, os valores, os nomes e expressões de origem e a conclusão aparecem por escrito. Quando uma origem é rascunho, sua identificação aparece, mas a região de origem continua omitida do PDF.
+
 ## Amostragem de curvas no gráfico XY
 
 O eixo horizontal mantém o domínio configurado, inclusive onde a expressão fica indefinida. O motor começa com uma malha uniforme de 81 pontos, incluindo os extremos. Agrupa essa malha em 20 intervalos e usa três pontos internos de cada intervalo para conferir a reta que ligaria seus extremos. Pontos coincidentes por arredondamento não são avaliados novamente.

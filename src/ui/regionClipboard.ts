@@ -16,6 +16,7 @@ import {
   type Worksheet,
 } from "../core/model";
 import { copyTableCells, remapColumnReferences } from "../core/table";
+import { verificationOperators, type VerificationOperand } from "../core/verification";
 import { fromLatex } from "../core/latex";
 import { groupDelta } from "./selection";
 
@@ -66,6 +67,17 @@ export function writeRegions(
           ]
             .filter(Boolean)
             .join(" → ");
+        }
+        case "verification": {
+          const describe = (operand: VerificationOperand) => {
+            if (operand.mode === "expression") return operand.expression || "?";
+            const origin = equations.get(operand.target);
+            return origin?.label || origin?.source || operand.missingTarget || operand.target || "?";
+          };
+          return [
+            b.label || "Verificação",
+            `${describe(b.left)} ${verificationOperators[b.operator]} ${describe(b.right)}`,
+          ].join("\n");
         }
       }
     })
@@ -155,6 +167,18 @@ export function copyRegions(
       const columns = b.columns.map((column) => ({ ...column, id: columnIds.get(column.id)! }));
       const target = ids.get(b.target) ?? (source.documentId === doc.documentId ? b.target : "");
       return { ...b, ...base, columns, target };
+    }
+    if (b.kind === "verification") {
+      const copyOperand = (operand: VerificationOperand): VerificationOperand => {
+        if (operand.mode === "expression")
+          return { ...operand, expression: remapColumnReferences(operand.expression, columnIds) };
+        if (!operand.target) return operand;
+        const target = ids.get(operand.target);
+        if (target) return { mode: "result", target };
+        if (source.documentId === doc.documentId) return operand;
+        return { mode: "result", target: "", missingTarget: operand.target };
+      };
+      return { ...b, ...base, left: copyOperand(b.left), right: copyOperand(b.right) };
     }
     if (columnIds.size && b.kind === "equation") {
       if (!b.sourceFormat) return { ...b, ...base, source: remapColumnReferences(b.source, columnIds) };
