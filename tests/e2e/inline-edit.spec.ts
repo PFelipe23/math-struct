@@ -1,3 +1,4 @@
+import { draft } from "./draft";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { MathfieldElement } from "mathlive";
@@ -10,10 +11,6 @@ import {
 
 const block = (page: Page, id: string) =>
   page.locator(`.editor-paper [data-region="${id}"]`);
-const draft = (page: Page): Promise<Worksheet> =>
-  page.evaluate(() =>
-    JSON.parse(localStorage.getItem("openstruct.mathstruct.v2.draft")!),
-  );
 const note: Note = {
   id: "nota",
   x: 100,

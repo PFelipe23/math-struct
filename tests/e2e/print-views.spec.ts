@@ -1,14 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { deserialize } from "../../src/core/file";
 import { blank, createBlock, type Worksheet } from "../../src/core/model";
+import { draft } from "./draft";
 const region = (page: Page, id: string) =>
   page.locator(`.editor-paper [data-region="${id}"]`);
-const draft = async (page: Page): Promise<Worksheet> =>
-  deserialize(
-    await page.evaluate(
-      () => localStorage.getItem("openstruct.mathstruct.v2.draft")!,
-    ),
-  );
 function memory(): Worksheet {
   const doc = blank();
   doc.blocks = [

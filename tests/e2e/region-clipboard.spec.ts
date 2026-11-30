@@ -1,12 +1,9 @@
+import { draft } from "./draft";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import type { MathfieldElement } from "mathlive";
 import { blank, type Worksheet } from "../../src/core/model";
 
-const draft = (page: Page): Promise<Worksheet> =>
-  page.evaluate(() =>
-    JSON.parse(localStorage.getItem("openstruct.mathstruct.v2.draft")!),
-  );
 const region = (page: Page, id: string) =>
   page.locator(`.editor-paper [data-region="${id}"]`);
 const outline = (page: Page, name: string) =>
@@ -73,7 +70,14 @@ async function open(page: Page, doc = memory()) {
     buffer: Buffer.from(JSON.stringify(doc)),
   });
   await expect
-    .poll(async () => (await draft(page)).documentId)
+    .poll(async () => {
+      const confirm = page.getByRole("button", {
+        name: "Trocar documento",
+        exact: true,
+      });
+      if (await confirm.count()) await confirm.click();
+      return (await draft(page)).documentId;
+    })
     .toBe(doc.documentId);
 }
 async function save(page: Page, asCopy = false) {

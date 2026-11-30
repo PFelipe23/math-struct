@@ -117,6 +117,7 @@ import {
   topLeft,
   writeRegions,
 } from "./regionClipboard";
+import { DraftRecovery } from "./DraftRecovery";
 import { useDocument } from "./useDocument";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
@@ -165,7 +166,7 @@ async function readEmbeddedImage(file: File, maxBytes: number) {
 }
 
 export function App() {
-  const { history, dispatch, edit, draftStatus } = useDocument(),
+  const { history, dispatch, edit, draftStatus, drafts } = useDocument(),
     doc = history.doc;
   const [pageId, setPageId] = useState(doc.print.breaks[0].id),
     [selectionIds, setSelectionIds] = useState<string[]>([]),
@@ -196,7 +197,10 @@ export function App() {
   const [tableEditorId, setTableEditorId] = useState("");
   const tableEditor = doc.blocks.find((b) => b.id === tableEditorId && b.kind === "table");
   function setEditor(target: EditTarget | null) {
-    if (target) setHand(false);
+    if (target) {
+      drafts.noteInteraction();
+      setHand(false);
+    }
     setEditSession(target ? { target, values: {} } : null);
   }
   const [zoom, setZoom] = useState(1),
@@ -497,9 +501,9 @@ export function App() {
   function reset(
     next: Worksheet,
     location: string | null = null,
-    name?: string,
+    options: { name?: string; recovered?: boolean } = {},
   ) {
-    setOpenedName(name ?? location?.split(/[\\/]/).pop() ?? null);
+    setOpenedName(options.name ?? location?.split(/[\\/]/).pop() ?? null);
     cancelPendingInspector();
     session.current++;
     setViewMode("free");
@@ -512,7 +516,8 @@ export function App() {
     setGuides([]);
     setSpacePreview(null);
     dispatch({ type: "reset", doc: next });
-    saved.current = next;
+    saved.current = options.recovered ? { ...next } : next;
+    drafts.setRecoveryOpen(false);
     path.current = location;
     setPageId(next.print.breaks[0].id);
     setSelection("");
@@ -857,6 +862,8 @@ export function App() {
         saved.current = snapshot;
         if (asCopy) dispatch({ type: "saveAs", source, copy: snapshot });
         setNotice("Arquivo .mathstruct salvo.");
+        // Local revision metadata must not block saving the portable file again.
+        void drafts.markSaved(snapshot);
       }
     } catch (e) {
       setNotice(problem(e));
@@ -884,7 +891,7 @@ export function App() {
       if (file.size > MAX_FILE_BYTES)
         throw new Error("O arquivo excede 16 MiB.");
       const next = deserialize(await file.text());
-      replace(() => reset(next, null, file.name));
+      replace(() => reset(next, null, { name: file.name }));
     } catch (e) {
       setNotice(problem(e));
     }
@@ -1279,6 +1286,14 @@ export function App() {
                 Abrir exemplo…
               </button>
               <button onClick={openUnits}>Unidades do documento…</button>
+              <button
+                onClick={() => {
+                  setFileMenu(false);
+                  void drafts.show();
+                }}
+              >
+                Rascunhos e revisões…
+              </button>
               <button onClick={print}>
                 <Printer />
                 Imprimir / PDF
@@ -1344,6 +1359,27 @@ export function App() {
           </button>
         </div>
       </nav>
+      {drafts.warning && (
+        <section className="draft-warning" aria-label="Aviso de rascunho">
+          <span>{drafts.warning}</span>
+          <button onClick={() => void save(true)}>Salvar uma cópia</button>
+          <button onClick={() => void drafts.show()}>Revisar rascunhos</button>
+          <button onClick={drafts.retry}>Tentar gravar novamente</button>
+        </section>
+      )}
+      {drafts.recoveryOpen && (
+        <DraftRecovery
+          catalog={drafts.catalog}
+          onClose={() => drafts.setRecoveryOpen(false)}
+          onRecover={async (id) => {
+            const recovered = await drafts.read(id);
+            replace(() => {
+              drafts.resume(recovered.doc.documentId, recovered.headId);
+              reset(recovered.doc, null, { recovered: true });
+            });
+          }}
+        />
+      )}
       <main className="workspace">
         {side && (
           <aside className="sidebar">
@@ -1936,7 +1972,8 @@ export function App() {
               <>
                 <p>
                   Há alterações desde o último arquivo salvo. Ao trocar de
-                  documento, o novo rascunho ocupará o lugar do atual.
+                  documento, a edição atual continuará disponível nas revisões
+                  locais se a gravação automática tiver sido concluída.
                 </p>
                 <div className="dialog-actions">
                   <button onClick={() => setModal(null)}>

@@ -1,13 +1,11 @@
+import { draft } from "./draft";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { blank, createBlock, type Worksheet } from "../../src/core/model";
+import { deserialize } from "../../src/core/file";
+import { blank, createBlock } from "../../src/core/model";
 
 const stage = (page: Page) => page.locator(".free-stage");
 const navigator = (page: Page) => page.locator(".outline-list");
-const draft = (page: Page): Promise<Worksheet> =>
-  page.evaluate(() =>
-    JSON.parse(localStorage.getItem("openstruct.mathstruct.v2.draft")!),
-  );
 
 async function newFile(page: Page) {
   await page.getByRole("button", { name: "Arquivo", exact: true }).click();
@@ -108,7 +106,7 @@ test("marca, move e alarga além do A4 com zoom, salva e reabre nas coordenadas 
   const wait = page.waitForEvent("download");
   await page.getByRole("button", { name: "Salvar", exact: true }).click();
   const bytes = await readFile((await (await wait).path())!);
-  const saved: Worksheet = JSON.parse(bytes.toString());
+  const saved = deserialize(bytes.toString("utf8"));
   expect(saved.print.breaks).toHaveLength(1);
   const [formula, chart, note] = saved.blocks;
   for (const [b, x, y] of [
