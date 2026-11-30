@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { blank, createBlock } from "../../src/core/model";
+import { draft } from "./draft";
 
 test("diagnostica o recorte e permite conferir, aplicar e desfazer uma separação", async ({
   page,
@@ -69,12 +70,7 @@ test("diagnostica o recorte e permite conferir, aplicar e desfazer uma separaç�
   await expect(
     area.getByText(/Resultados ou definições de origem alterados/),
   ).toContainText("Força publicada");
-  const position = () =>
-    page.evaluate(() =>
-      JSON.parse(
-        localStorage.getItem("openstruct.mathstruct.v2.draft")!,
-      ).blocks.map((b: { x: number; y: number }) => [b.x, b.y]),
-    );
+  const position = async () => (await draft(page)).blocks.map((b) => [b.x, b.y]);
   await btn("Aplicar separação").click();
   await expect.poll(async () => (await position())[1][1]).toBeGreaterThan(25);
   expect((await position())[2]).toEqual([800, 25]);

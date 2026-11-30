@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { MathfieldElement } from "mathlive";
 import { blank, createBlock } from "../../src/core/model";
 import { calculate } from "../../src/core/engine";
-import { deserialize } from "../../src/core/file";
+import { draft } from "./draft";
 
 const region = (page: Page, index: number) =>
   page.locator(`.editor-paper [data-region="eq-${index}"]`);
@@ -10,13 +10,6 @@ const linear = (page: Page) =>
   page.getByRole("textbox", { name: "Entrada linear", exact: true });
 const list = (page: Page) =>
   page.getByRole("listbox", { name: "Sugestões de matemática" });
-const draft = async (page: Page) =>
-  deserialize(
-    await page.evaluate(
-      () => localStorage.getItem("openstruct.mathstruct.v2.draft")!,
-    ),
-  );
-
 async function open(page: Page, sources: string[]) {
   const doc = blank();
   doc.blocks = sources.map((source, i) => ({

@@ -1,12 +1,9 @@
+import { draft } from "./draft";
 import { expect, test, type Page } from "@playwright/test";
 import { blank, createBlock, type Worksheet } from "../../src/core/model";
 
 const region = (page: Page, id: string) =>
   page.locator(`.editor-paper [data-region="${id}"]`);
-const draft = (page: Page): Promise<Worksheet> =>
-  page.evaluate(() =>
-    JSON.parse(localStorage.getItem("openstruct.mathstruct.v2.draft")!),
-  );
 function memory() {
   return {
     ...blank(),

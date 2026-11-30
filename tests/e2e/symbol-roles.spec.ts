@@ -5,16 +5,11 @@ import { blank, createBlock, type Worksheet } from "../../src/core/model";
 import { deserialize } from "../../src/core/file";
 import { calculate } from "../../src/core/engine";
 import { formulaSyntax } from "../../src/core/syntax";
+import { draft } from "./draft";
 const region = (page: Page, id: string) =>
   page.locator(`.editor-paper [data-region="${id}"]`);
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-const draft = async (page: Page) =>
-  deserialize(
-    await page.evaluate(
-      () => localStorage.getItem("openstruct.mathstruct.v2.draft")!,
-    ),
-  );
 function memory(
   sources = [
     "m := 3",

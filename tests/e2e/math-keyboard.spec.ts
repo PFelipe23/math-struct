@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { MathfieldElement } from "mathlive";
 import { blank, createBlock, type Worksheet } from "../../src/core/model";
+import { draft as saved } from "./draft";
 
 async function open(page: Page, source?: string) {
   const doc = blank();
@@ -17,20 +18,14 @@ async function open(page: Page, source?: string) {
   await show(page, doc);
 }
 async function show(page: Page, doc: Worksheet) {
-  await page.addInitScript(
-    (doc) =>
-      localStorage.setItem(
-        "openstruct.mathstruct.v2.draft",
-        JSON.stringify(doc),
-      ),
-    doc,
-  );
   await page.goto("/");
+  await page.getByLabel("Abrir documento MathStruct").setInputFiles({
+    name: "teclado.mathstruct",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(doc)),
+  });
+  await expect.poll(async () => (await saved(page)).documentId).toBe(doc.documentId);
 }
-const saved = (page: Page): Promise<Worksheet> =>
-  page.evaluate(() =>
-    JSON.parse(localStorage.getItem("openstruct.mathstruct.v2.draft")!),
-  );
 const math = (page: Page) => page.locator(".editor-paper math-field");
 const selected = (page: Page) =>
   math(page).evaluate((el) => {
