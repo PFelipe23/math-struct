@@ -43,6 +43,7 @@ import {
   operatorRank,
   ROOT_FUNCTION,
   LINEAR_FUNCTION,
+  INTERPOLATION_FUNCTION,
   MATRIX_FUNCTIONS,
   matrixNodes,
   iterationParts,
@@ -148,7 +149,12 @@ class InvalidBinding extends Error {
     super(message);
   }
 }
-function atNode<T>(site: EvaluationSite, node: MathNode, evaluate: () => T): T {
+function atNode<T>(
+  site: EvaluationSite,
+  node: MathNode,
+  evaluate: () => T,
+  highlight: "operator" | "expression" = "operator",
+): T {
   try {
     return evaluate();
   } catch (error) {
@@ -177,8 +183,9 @@ function atNode<T>(site: EvaluationSite, node: MathNode, evaluate: () => T): T {
     for (let step = cause; origin && step && !circular; step = step.cause)
       circular = step.regionId === origin.id;
     const call = node.iteration ?? (typeof node.fn === "object" ? node.fn.name : undefined);
-    const argument = call && builtins.has(call) && node.args?.length === 1;
+    const argument = highlight === "operator" && call && builtins.has(call) && node.args?.length === 1;
     const focus = argument ? node.args![0] : node;
+    const operator = !argument && highlight === "operator" && !!node.op;
     throw new TracedError(
       {
         regionId: site.regionId,
@@ -188,13 +195,13 @@ function atNode<T>(site: EvaluationSite, node: MathNode, evaluate: () => T): T {
         cause,
         formula: tex(site.root, undefined, false, 0, "dot", false, false, {
           node: focus,
-          operator: !argument && !!node.op,
+          operator,
         }),
         detail: argument
           ? "Argumento de " + call
           : call
             ? "Chamada de " + call
-            : node.op
+            : operator
               ? "Operador " + node.op
               : node.name?.replace(/^[uv]__/, ""),
       },
@@ -353,6 +360,11 @@ function assignmentValues(value: Value, targets: string[]): readonly Quantity[] 
       targets.length + " valores. As definições anteriores foram mantidas.");
   return values;
 }
+function columnElements(value: Value): readonly Quantity[] | undefined {
+  if (isVector(value)) return value.elements;
+  if (isMatrix(value) && value.rows[0].length === 1)
+    return value.rows.map((row) => row[0]);
+}
 function baseCoordinate(q: Quantity): number {
   return isTemperature(q) ? q.kelvin : isUnit(q) ? q.value : q;
 }
@@ -368,9 +380,7 @@ function solveWorksheetLinear(
   const [k, rhs] = args;
   if (args.length !== 2 || !isMatrix(k))
     throw new Error("Use resolverLinear(K; F) com uma matriz de coeficientes K.");
-  const f = isVector(rhs) ? rhs.elements
-    : isMatrix(rhs) && rhs.rows[0].length === 1 ? rhs.rows.map((row) => row[0])
-    : undefined;
+  const f = columnElements(rhs);
   if (!f) throw new Error("Informe F como vetor ou como matriz de uma coluna.");
   if (includesAbsoluteTemperature([k.rows[0][0], f[0]]))
     throw new Error("Use variações de temperatura em K ou F, em vez de temperaturas absolutas.");
@@ -702,6 +712,106 @@ function compatibleQuantity(a: Quantity, b: Quantity): boolean {
     ? isTemperature(b) && a.kind === b.kind
     : isUnit(b) && a.equalBase(b);
 }
+function interpolateWorksheet(
+  args: readonly Value[],
+  nodes: readonly MathNode[],
+  indexBase: IndexBase,
+  budget: { left: number },
+  site: EvaluationSite,
+): Quantity {
+  if (args.length !== 3)
+    throw new Error("Use interpolar(abscissas; ordenadas; consulta).");
+
+  const checkArgument = <T>(index: number, validate: () => T) =>
+    atNode(site, nodes[index], validate, "expression");
+  const xs = checkArgument(0, () => {
+    const column = columnElements(args[0]);
+    if (!column) throw new Error("Informe as abscissas em um vetor ou em uma matriz de uma coluna.");
+    if (column.length < 2) throw new Error("A interpolação requer pelo menos dois pares de pontos.");
+    return column;
+  });
+  const ys = checkArgument(1, () => {
+    const column = columnElements(args[1]);
+    if (!column) throw new Error("Informe as ordenadas em um vetor ou em uma matriz de uma coluna.");
+    if (column.length !== xs.length)
+      throw new Error(`Abscissas e ordenadas devem ter o mesmo comprimento. Recebidos ${xs.length} e ${column.length}.`);
+    return column;
+  });
+  budget.left -= xs.length;
+  if (budget.left < 0) throw new Error("A interpolação excede o limite de complexidade.");
+
+  const coordinates = xs.map(baseCoordinate);
+  checkArgument(0, () => {
+    for (let i = 1; i < coordinates.length; i++) {
+      const indices = `${i - 1 + indexBase} e ${i + indexBase}`;
+      if (coordinates[i] === coordinates[i - 1])
+        throw new Error(`Abscissas repetidas nos índices ${indices}.`);
+      if (coordinates[i] < coordinates[i - 1])
+        throw new Error(`As abscissas devem ser estritamente crescentes. Confira os índices ${indices}.`);
+    }
+  });
+
+  const last = coordinates.length - 1;
+  const lower = coordinates[0], upper = coordinates[last];
+  const x = checkArgument(2, () => {
+    const query = scalar(args[2], "A consulta da interpolação deve ser escalar.");
+    if (!compatibleQuantity(xs[0], query))
+      throw new Error("A consulta deve ter dimensão compatível com a das abscissas.");
+    const n = baseCoordinate(query);
+    // Accept a small rounding difference outside the domain after converting
+    // units. A representable point inside the domain always stays in its segment.
+    const near = (edge: number, neighbor: number) =>
+      Math.abs(n - edge) <= Math.min(
+        Math.abs(neighbor - edge) / 8,
+        4 * Number.EPSILON * Math.abs(edge),
+      );
+    if (n < lower || n > upper) {
+      if (n < lower && near(lower, coordinates[1])) return lower;
+      if (n > upper && near(upper, coordinates[last - 1])) return upper;
+      const first = measure(xs[0]), end = measure(xs[last]);
+      throw new Error(
+        `Consulta fora do domínio de ${quantityText(first.n, first.u)} a ${quantityText(end.n, end.u)} (extremos inclusos).`,
+      );
+    }
+    return n;
+  });
+
+  let lo = 0, hi = last;
+  while (hi - lo > 1) {
+    const middle = Math.floor((lo + hi) / 2);
+    if (coordinates[middle] <= x) lo = middle;
+    else hi = middle;
+  }
+  const a = coordinates[lo], b = coordinates[hi];
+  const yLeft = baseCoordinate(ys[lo]), yRight = baseCoordinate(ys[hi]);
+  const span = b - a;
+  const scale = Number.isFinite(span) ? 1 : 0.5;
+  const distance = b * scale - a * scale;
+  // Compute both weights from distances. Subtracting a weight near one
+  // from one can lose the contribution of the other point.
+  const fromLeft = (x * scale - a * scale) / distance;
+  const fromRight = (b * scale - x * scale) / distance;
+  const change = yRight - yLeft;
+  // Use the nearer endpoint when the difference fits and a weighted sum
+  // when the difference overflows. Both forms stay inside the segment.
+  const value = !Number.isFinite(change)
+    ? fromRight * yLeft + fromLeft * yRight
+    : fromLeft <= fromRight ? yLeft + fromLeft * change : yRight - fromRight * change;
+  const first = ys[0];
+  if (isTemperature(first)) {
+    const sample = x === a ? ys[lo] : x === b ? ys[hi] : undefined;
+    if (sample !== undefined && isTemperature(sample) && sample.scale === first.scale)
+      return sample;
+    return thermalValue(value, first);
+  }
+  if (isUnit(first)) {
+    const result = first.clone();
+    result.value = value;
+    return finite(result);
+  }
+  return finite(value);
+}
+
 function solveWorksheetRoot(
   name: string,
   evaluate: (x: Quantity) => Value,
@@ -1026,6 +1136,8 @@ function visit(
       if (builtins.has(name)) {
         recordSymbol(refs, { name, role: "builtin" });
         if (name === LINEAR_FUNCTION) return solveWorksheetLinear(args, budget, site.systems);
+        if (name === INTERPOLATION_FUNCTION)
+          return interpolateWorksheet(args, node.args!, indexBase, budget, site);
         if ((MATRIX_FUNCTIONS as readonly string[]).includes(name))
           return collectionFunction(name, args, indexBase);
         return finite(builtin(name, args.map((value) => scalar(value))));
