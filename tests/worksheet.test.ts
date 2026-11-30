@@ -45,10 +45,10 @@ describe("cálculo verificável", () => {
     const r = calculate(d);
     expect(r.get("moment")?.number).toBeCloseTo(Number(M));
     expect(r.get("reaction")?.number).toBeCloseTo(Number(R));
-    const pts = r.get("beam-plot")!.plot!.points;
-    expect(pts[0]![1]).toBe(0);
-    expect(pts[40]![1]).toBeCloseTo(Number(M));
-    expect(pts[80]![1]).toBe(0);
+    const { points, domain } = r.get("beam-plot")!.plot!;
+    expect(points[0]?.[1]).toBe(0);
+    expect(points.find((point) => point?.[0] === domain[1] / 2)?.[1]).toBeCloseTo(Number(M));
+    expect(points.at(-1)?.[1]).toBe(0);
   });
   it("confere unidade, frequência, posição inicial e resposta analítica do oscilador", () => {
     const r = calculate(oscillator());
@@ -58,7 +58,7 @@ describe("cálculo verificável", () => {
     expect(curve.points[0]![1]).toBeCloseTo(20);
     const t = 1.5,
       w = 10 * Math.sqrt(1 - 0.08 ** 2);
-    expect(curve.points[40]![1]).toBeCloseTo(
+    expect(curve.points.find((p) => p?.[0] === t)?.[1]).toBeCloseTo(
       20 * Math.exp(-0.8 * t) * (Math.cos(w * t) + (0.8 / w) * Math.sin(w * t)),
       8,
     );
@@ -430,7 +430,7 @@ describe("temperaturas absolutas e variações", () => {
     const r = calculate(d).get("plot")!;
     expect(r.error).toBeUndefined();
     expect(r.plot?.yUnit).toBe("ΔK");
-    expect(r.plot?.points[40]).toEqual([50, 50]);
+    expect(r.plot?.points).toContainEqual([50, 50]);
   });
   it("conserva o significado de K como variável fora de um literal de unidade", () => {
     const d = worksheet([

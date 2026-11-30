@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { branchLabel, numberText, type Curve } from "../core/engine";
+import { plotCoordinate, plotFraction } from "../core/plotSampling";
 
 export function Sketch({ kind }: { kind: string }) {
   const beam = kind === "sketch:beam";
@@ -110,14 +111,13 @@ export function Chart({
     r = 16,
     t = 15,
     bot = 34;
-  const xmin = pts[0][0],
-    xmax = pts.at(-1)![0],
-    low = Math.min(0, ...pts.map((p) => p[1])),
+  const [xmin, xmax] = curve.domain;
+  const low = Math.min(0, ...pts.map((p) => p[1])),
     high = Math.max(0, ...pts.map((p) => p[1]));
   const ymin = low === high ? low - 1 : low,
     ymax = low === high ? high + 1 : high;
-  const X = (x: number) => l + ((x - xmin) / (xmax - xmin || 1)) * (W - l - r),
-    Y = (y: number) => t + ((ymax - y) / (ymax - ymin)) * (H - t - bot);
+  const X = (x: number) => l + plotFraction(x, xmin, xmax) * (W - l - r),
+    Y = (y: number) => t + (1 - plotFraction(y, ymin, ymax)) * (H - t - bot);
   const chunks: (readonly [number, number])[][] = [];
   let line: (readonly [number, number])[] = [];
   for (const p of curve.points) {
@@ -164,30 +164,17 @@ export function Chart({
       onPointerMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
         const pointerX = ((e.clientX - rect.left) * W) / rect.width;
-        if (curve.branches) {
-          let closest = -1, distance = Infinity;
-          curve.points.forEach((point, index) => {
-            if (!point) return;
-            const distanceToPoint = Math.abs(pointerX - X(point[0]));
-            if (distanceToPoint < distance) {
-              closest = index;
-              distance = distanceToPoint;
-            }
-          });
-          setHover(closest);
-          return;
-        }
-        setHover(
-          Math.max(
-            0,
-            Math.min(
-              last,
-              Math.round(
-                ((pointerX - l) / (W - l - r)) * last,
-              ),
-            ),
-          ),
-        );
+        let closest: number | null = null;
+        let distance = Infinity;
+        curve.points.forEach((point, index) => {
+          if (!point) return;
+          const distanceToPoint = Math.abs(pointerX - X(point[0]));
+          if (distanceToPoint < distance) {
+            closest = index;
+            distance = distanceToPoint;
+          }
+        });
+        setHover(closest);
       }}
       onPointerLeave={() => setHover(null)}
     >
@@ -198,7 +185,7 @@ export function Chart({
         </linearGradient>
       </defs>
       {Array.from({ length: 5 }, (_, i) => {
-        const v = ymin + ((ymax - ymin) * i) / 4;
+        const v = plotCoordinate(ymin, ymax, i / 4);
         return (
           <g key={i}>
             <path
@@ -213,7 +200,7 @@ export function Chart({
         );
       })}
       {Array.from({ length: 7 }, (_, i) => {
-        const v = xmin + ((xmax - xmin) * i) / 6;
+        const v = plotCoordinate(xmin, xmax, i / 6);
         return (
           <g key={i}>
             <path d={`M${X(v)} ${t}V${H - bot}`} stroke="#eeeef4" />
@@ -224,6 +211,10 @@ export function Chart({
         );
       })}
       {chunks.map((chunk, i) => {
+        if (chunk.length === 1) {
+          const [x, y] = chunk[0];
+          return <circle key={i} cx={X(x)} cy={Y(y)} r="1.5" fill="#5c4abb" />;
+        }
         const d = chunk
           .map((p, j) => (j ? "L" : "M") + X(p[0]) + " " + Y(p[1]))
           .join(" ");
@@ -235,7 +226,7 @@ export function Chart({
               }
               fill={`url(#${id})`}
             />
-            <path d={d} fill="none" stroke="#5c4abb" strokeWidth="2.5" />
+            <path data-plot-segment="" d={d} fill="none" stroke="#5c4abb" strokeWidth="2.5" />
           </g>
         );
       })}

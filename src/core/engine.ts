@@ -16,6 +16,7 @@ import {
 } from "./temperature";
 import type { Block, DataTable, Equation, IndexBase, Plot, Worksheet } from "./model";
 import { DEFAULT_INDEX_BASE, ordered } from "./model";
+import { adaptiveSamples } from "./plotSampling";
 import { rangeLength, type IterationName } from "./iteration";
 import {
   cellAddress, cellIssue, tableNumber, TABLE_FUNCTION, type TableData,
@@ -234,6 +235,9 @@ export interface Result extends DefinitionReferences {
   table?: TableData;
 }
 export interface Curve {
+  domain: readonly [number, number];
+  evaluations: number;
+  limited: boolean;
   points: (readonly [number, number] | null)[];
   branches?: (readonly BranchChoice[] | null)[];
   xUnit: string;
@@ -1779,44 +1783,43 @@ function graph(b: Plot, scope: Scope, indexBase: IndexBase): Result {
       );
     const n = tree(b.expression, scope.units?.names);
     references(n, scope, [variable], result, { regionId: b.id, root: n });
-    const points: Curve["points"] = [],
-      branchPoints: NonNullable<Curve["branches"]> = [],
-      local = copyScope(scope);
+    const local = copyScope(scope);
     let yUnit: string | undefined;
     const xTemperature = thermalUnit(thermalNotation(lo.u));
+    const xScale = lo.u && !xTemperature ? unitScale(lo.u, scope.units?.lookup) : 1;
     let cause: unknown;
-    for (let i = 0; i <= 80; i++) {
-      const x = lo.n + ((hi.n - lo.n) * i) / 80;
-      local.set(variable, {
-        id: "",
-        value: xTemperature
-          ? temperatureAt(x, xTemperature)
-          : lo.u
-            ? finite(math.multiply(x, unitScale(lo.u, scope.units?.lookup)))
-            : x,
-      });
+    const sampled = adaptiveSamples(lo.n, hi.n, (x) => {
       let v: Quantity;
       const branches: BranchChoice[] = [];
       try {
+        local.set(variable, {
+          id: "",
+          value: xTemperature ? temperatureAt(x, xTemperature) : finite(math.multiply(x, xScale)),
+        });
         v = evaluate(n, local, branches);
       } catch (e) {
         cause ??= e;
-        points.push(null);
-        branchPoints.push(null);
-        continue;
+        return;
       }
       const y = measure(v, yUnit ?? b.yUnit, scope.units);
+      if (!Number.isFinite(y.n)) return;
       yUnit ??= y.u;
-      points.push([x, y.n]);
-      branchPoints.push(branches.length ? branches : null);
-    }
-    if (points.every((p) => p === null))
+      return { y: y.n, branches: branches.length ? branches : null };
+    }, () => budget.left > 0);
+    const points = sampled.points.map((point) =>
+      point?.value ? [point.x, point.value.y] as const : null,
+    );
+    if (points.every((point) => point === null))
       throw cause ?? new Error("Nenhum valor real no domínio.");
+    const branches = sampled.points.map((point) => point?.value?.branches ?? null);
     result.plot = {
+      domain: [lo.n, hi.n],
       points,
-      ...(branchPoints.some(Boolean) ? { branches: branchPoints } : {}),
+      ...(branches.some(Boolean) ? { branches } : {}),
       xUnit: unitText(lo.u),
       yUnit: unitText(yUnit ?? ""),
+      evaluations: sampled.evaluations,
+      limited: sampled.limited,
     };
   } catch (e) {
     recordError(result, e, b.id);

@@ -155,6 +155,20 @@ O inspetor mostra o vetor `r = K*u − F`, recalculado com os dados originais e 
 
 O condicionamento é informado por `rcond∞ ≈ 1 / (‖K‖∞·‖K⁻¹‖∞)`. O motor estima a norma do inverso resolvendo os vetores da identidade com a mesma fatoração, sem formar uma matriz inversa. A identidade dá 1. Valores abaixo de `√ε ≈ 1,49×10⁻⁸` disparam um alerta de sensibilidade, mas mantêm a solução. Um resíduo pequeno, nesse caso, não elimina a sensibilidade. Se a matriz for numericamente singular, o motor não publica uma solução e invalida as contas que usam aquele resultado. O método, o indicador e as normas do resíduo também aparecem na prévia de impressão. [Definição de rcond na documentação LAPACK](https://www.netlib.org/lapack/explore-html/d4/daf/group__gecon_ga4f9b830e19e12c7f082ddb497a57af18.html)
 
+## Amostragem de curvas no gráfico XY
+
+O eixo horizontal mantém o domínio configurado, inclusive onde a expressão fica indefinida. O motor começa com uma malha uniforme de 81 pontos, incluindo os extremos. Agrupa essa malha em 20 intervalos e usa três pontos internos de cada intervalo para conferir a reta que ligaria seus extremos. Pontos coincidentes por arredondamento não são avaliados novamente.
+
+Quando os cinco valores são reais e finitos, o erro é a maior diferença absoluta entre as ordenadas internas calculadas e as previstas pela reta nas mesmas abscissas. O motor aceita a ligação se o erro couber na maior destas tolerâncias.
+
+- 0,25% da faixa central das ordenadas iniciais, entre os quantis de 10% e 90%. Essa faixa reduz o efeito de amostras muito próximas de polos.
+- 7,5% da diferença entre a menor e a maior ordenada entre os cinco pontos do intervalo.
+- Uma margem de arredondamento proporcional à maior magnitude usada na comparação.
+
+Se o erro ultrapassar a tolerância ou um dos pontos ficar indefinido, o motor subdivide o intervalo e testa as partes que tenham ao menos uma amostra válida. Se não houver uma abscissa representável entre os extremos, a ligação só é traçada se ambos tiverem ordenadas reais e finitas. O refinamento avança por nível ao longo do domínio, até 12 níveis adicionais e 1.025 avaliações por série. O orçamento de cálculo da expressão também pode encerrar a amostragem. O inspetor informa quantas avaliações foram feitas e avisa quando o orçamento interrompe o refinamento. Cada abscissa amostrada consome uma avaliação.
+
+As ligações verificadas formam trechos contínuos. Amostras reais isoladas aparecem como pontos. A folha e a impressão usam os mesmos trechos e lacunas. Por exemplo, `1/(x − 0,37)` em `[0; 1]` fica separado no polo, `sqrt(x)` em `[−1; 1]` aparece a partir de zero e `1000*x` permanece uma reta contínua com 81 avaliações. Feições muito estreitas entre as amostras podem exigir um domínio menor para aparecer.
+
 ## Tabelas de dados
 
 Insira **Tabela** e abra **Editar tabela**. O título e a unidade de cada coluna ficam acima das células. Digite medições numéricas, com vírgula ou ponto decimal. A unidade da coluna se aplica a todas as linhas. Uma célula vazia ou inválida recebe um diagnóstico com linha e coluna e impede o uso daquela coluna no cálculo. As demais colunas continuam disponíveis.
