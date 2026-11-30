@@ -82,8 +82,10 @@ describe("condições e funções por trechos", () => {
     expect(r.get("3")?.diagnostic?.cause?.message).toMatch(/argumentos de f/);
     expect(r.get("5")?.number).toBe(8);
     expect(r.get("6")?.diagnostic?.cause?.message).toMatch(/Unidade desconhecida/);
-    expect(r.get("xy")?.plot?.points[40]).toEqual([0, 8]);
-    expect(r.get("xy")?.plot?.points[80]).toBeNull();
+    const points = r.get("xy")?.plot?.points;
+    expect(points).toContainEqual([0, 8]);
+    expect(points?.at(-1)).toBeNull();
+    expect(points?.every((point) => point === null || point[0] <= 0)).toBe(true);
   });
 
   it("mantém casos aninhados e decimais no LaTeX e no arquivo e preserva o nome casos", () => {

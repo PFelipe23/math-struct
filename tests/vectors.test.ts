@@ -103,11 +103,14 @@ describe("vetores na memória de cálculo", () => {
     expect(results.get("5")).toMatchObject({ display: "[2 mm; 6 mm]", branches: [{ regionId: "4", branch: 1 }] });
     expect(results.get("6")?.display).toBe("6 mm");
     expect(results.get("7")?.diagnostic?.cause?.detail).toBe("indefinido");
-    const plot = results.get("plot")?.plot;
-    expect(plot?.points[40]).toEqual([1, 2]);
-    expect(plot?.points[41]?.[1]).toBe(6);
-    expect(plot?.branches?.[40]).toEqual([{ regionId: "1", branch: 1 }]);
-    expect(plot?.branches?.[41]).toEqual([{ regionId: "1", branch: null }]);
+    const plot = results.get("plot")!.plot!;
+    const limit = plot.points.findIndex((point) => point?.[0] === 1);
+    const after = plot.points.findIndex((point) => point !== null && point[0] > 1);
+    expect(plot.points[limit]).toEqual([1, 2]);
+    expect(plot.points[after]?.[1]).toBe(6);
+    expect(plot.points.slice(limit + 1, after)).toContain(null);
+    expect(plot.branches?.[limit]).toEqual([{ regionId: "1", branch: 1 }]);
+    expect(plot.branches?.[after]).toEqual([{ regionId: "1", branch: null }]);
   });
 
   it("preserva o agrupamento da coleção e de vetores dentro de casos ao alternar notações", () => {
