@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { ordered, type Block, type IndexBase, type Sheet, type Worksheet } from "../core/model";
 import type { Result } from "../core/engine";
+import { PLOT_EVALUATION_LIMIT } from "../core/plotSampling";
 import { RootReportView } from "./RootReport";
 import { LinearSystemReportView } from "./LinearSystemReport";
 
@@ -492,6 +493,12 @@ export function Inspector({
                   max={100}
                 />
               </div>
+              {r?.plot && (
+                <>
+                  <p className="hint">{r.plot.evaluations} avaliações de até {PLOT_EVALUATION_LIMIT} por série.</p>
+                  {r.plot.limited && <p className="hint">Limite de amostragem atingido. O gráfico mostra os trechos verificados.</p>}
+                </>
+              )}
               {r?.error && <p className="error">{r.error}</p>}
             </>
           )}

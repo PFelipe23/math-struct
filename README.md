@@ -104,7 +104,7 @@ Para comparar grandezas, use `L == 125 cm`. Para escolher como exibir produtos, 
 - Em **Editar tabela → Importar CSV**, traga medições com cabeçalhos e unidades. Use **Referência** para levar uma coluna à fórmula e **Exportar CSV** para gravar só o trecho selecionado. [Tabelas de dados e CSV](docs/GRAMATICA.md#tabelas-de-dados)
 - Use **Arquivo → Unidades do documento** para cadastrar escalas próprias. No editor, **Sugestões** completa símbolos e funções disponíveis. Pressione **F1** sobre uma função nativa selecionada para ver a ajuda offline. [Sugestões e ajuda](docs/GRAMATICA.md#sugestões-e-ajuda-de-funções)
 - O motor percorre as regiões por posição vertical e horizontal no documento. Uma redefinição vale da sua posição em diante. Cada função conserva as definições disponíveis na sua criação. Um erro de cálculo invalida seus consumidores. O vínculo exibe o resultado de uma região específica após a avaliação da memória.
-- O gráfico XY avalia 81 amostras, incluindo os extremos. Pontos sem valor real interrompem o traçado. Em funções com polos, escolha intervalos contínuos. A amostragem desta versão é uniforme.
+- O gráfico XY começa com 81 pontos e refina os trechos que precisam de mais amostras. As lacunas são mantidas na folha e na impressão. O inspetor informa o número de avaliações. [Amostragem de curvas](docs/GRAMATICA.md#amostragem-de-curvas-no-gráfico-xy)
 - Um rascunho é mantido no armazenamento local do navegador ou do aplicativo. O rodapé informa quando esse armazenamento se esgota. O arquivo salvo é a cópia portátil da memória.
 
 ## Desktop e distribuição
