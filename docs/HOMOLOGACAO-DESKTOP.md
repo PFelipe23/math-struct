@@ -52,7 +52,7 @@ gh workflow run ci.yml --ref RAMO_DO_CANDIDATO -f desktop_qualification=true
 
 ## Registro da rodada
 
-Primeiro ensaio com os dois artefatos do commit `0b5d492ab4cf7e1c548a5173dc9fc71b7b76cc2e`, versão 0.2.0. A versão anterior veio da tag `v0.1.0`, que aponta para `bccccea2fdc37d4b53b79fe5894333b87471a0d8`. [Execução de origem da 0.2.0](https://github.com/ricardocorsini/math-struct/actions/runs/46747198395) · [Pacotes anteriores](https://github.com/ricardocorsini/openstruct-catalog/releases/tag/mathstruct-v0.1.0)
+O primeiro ensaio no Linux usou o AppImage do par de pacotes da revisão `0b5d492ab4cf7e1c548a5173dc9fc71b7b76cc2e`, versão 0.2.0. A versão anterior veio da tag `v0.1.0`, que aponta para `bccccea2fdc37d4b53b79fe5894333b87471a0d8`. [Execução de origem da 0.2.0](https://github.com/ricardocorsini/math-struct/actions/runs/46747198395) · [Pacotes anteriores](https://github.com/ricardocorsini/openstruct-catalog/releases/tag/mathstruct-v0.1.0)
 
 | Pacote | Tamanho em bytes | SHA-256 |
 |---|---:|---|
@@ -89,3 +89,5 @@ O AppImage e o NSIS abaixo foram gerados para a mesma revisão `239dc7fab725ff69
 Windows Server 2025 Datacenter x64, build 26100, WebView2 157.0.4341.60, em conta descartável da CI. A execução confirmou no registro a instalação por usuário da 0.1.0, a atualização para 0.2.0 no mesmo caminho e a remoção da entrada e do executável. O título da janela apareceu nas duas versões. Na abertura da candidata, as regras de saída estavam aplicadas ao MathStruct e ao WebView2.
 
 A tentativa de acessar a janela por DevTools do WebView2 recebeu conexão recusada. Para verificar a preservação na atualização e na desinstalação, o ensaio usou uma cópia do exemplo. O SHA-256 de `Viga · ensaio.mathstruct` foi `886dbbff8010435eea60037081fc64ab403be5b5eeb0187196884fe1b1751030` antes da atualização e após desinstalar. O artefato `MathStruct-windows-qualification` da execução registra as etapas concluídas e a falha da automação. [Artefatos da execução](https://github.com/PFelipe23/math-struct/actions/runs/46761901314#artifacts)
+
+A rodada seguinte, pela interface de acessibilidade, registrou o diálogo nativo de salvamento da 0.1.0 e a revisão local importada na 0.2.0. As capturas constam no artefato de homologação. [Rodada Windows UI Automation](https://github.com/PFelipe23/math-struct/actions/runs/46763192245#artifacts)

@@ -129,15 +129,16 @@ try {
             Press-Button "Trocar documento"
         }
         Press-Button "Vão livre"
-        if (-not (Find-Named "Expressão" ([System.Windows.Automation.ControlType]::Edit))) {
-            Press-Button "Alternar inspetor"
-        }
-        $field = Wait-Ui { Find-Named "Expressão" ([System.Windows.Automation.ControlType]::Edit) } "o campo Expressão"
+        $equation = Wait-Ui { Find-Named "Vão livre" ([System.Windows.Automation.ControlType]::Group) } "a região Vão livre"
+        $equation.SetFocus()
+        Send-Keys '{ENTER}'
+        Press-Button "Entrada linear"
+        $field = Wait-Ui { Find-Named "Entrada linear" ([System.Windows.Automation.ControlType]::Edit) } "a entrada linear"
         $field.SetFocus()
         Set-Clipboard -Value "L := 8 m"
         Send-Keys '^a'
         Send-Keys '^v'
-        Send-Keys '{TAB}'
+        Send-Keys '{ENTER}'
         Press-Button "Salvar"
         $null = Wait-Ui { (Get-SavedFormula) -eq "L := 8 m" } "a expressão editada offline"
     }
