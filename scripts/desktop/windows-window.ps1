@@ -22,6 +22,8 @@ public static class MathStructTestWindow {
     public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr window, int command);
 }
 '@
 $descendants = [System.Windows.Automation.TreeScope]::Descendants
@@ -139,7 +141,39 @@ try {
     $null = Wait-Ui { MainWindow } "a janela principal" 20
     $null = $shell.AppActivate($AppProcessId)
     Write-Output "Janela da instalação $Version"
-    if ($Phase -eq "previous") {
+    if ($Phase -in @("draft-before-crash", "draft-recovered")) {
+        $null = [MathStructTestWindow]::ShowWindow((Get-Process -Id $AppProcessId).MainWindowHandle, 3)
+        if ($Phase -eq "draft-before-crash") {
+            if (Find-Named "Continuar com a memória atual" ([System.Windows.Automation.ControlType]::Button)) {
+                Press-Button "Continuar com a memória atual"
+            }
+            Press-Button "Arquivo"
+            Press-Button "Novo documento"
+            if (Find-Named "Trocar documento" ([System.Windows.Automation.ControlType]::Button)) {
+                Press-Button "Trocar documento"
+            }
+            Press-Button "Inserir equação"
+            Press-Button "Entrada linear"
+            $field = Wait-Ui {
+                Find-Named "Entrada linear" ([System.Windows.Automation.ControlType]::Edit)
+            } "a entrada linear da memória nova"
+            $field.SetFocus()
+            Set-Clipboard -Value "prova := 9^2"
+            Send-Keys '^v'
+            Send-Keys '{ENTER}'
+            Start-Sleep -Seconds 1
+            $null = Wait-Ui { Find-Named "Rascunho salvo neste dispositivo" } "a confirmação do rascunho local"
+        }
+        $null = Wait-Ui {
+            Find-Named "prova := 9^2" ([System.Windows.Automation.ControlType]::Button)
+        } "a memória nova com a equação prova := 9^2"
+        $null = Wait-Ui { Find-Named "81" } "o resultado 81"
+        if ($Phase -eq "draft-recovered") {
+            Press-Button "Salvar"
+            Pick-Path "Save As" $DocumentPath
+            $null = Wait-Ui { (Read-SavedRegions).source -eq "prova := 9^2" } "a memória recuperada gravada em arquivo"
+        }
+    } elseif ($Phase -eq "previous") {
         Press-Button "Salvar"
         Pick-Path "Save As" $DocumentPath
         $null = Wait-Ui { (Read-SavedRegions | Where-Object id -eq "span").source -eq "L := 6 m" } "o arquivo salvo pela versão anterior"
@@ -172,7 +206,7 @@ try {
         $plot.SetFocus()
         Save-WindowCapture "-grafico"
 
-        $pdf = Join-Path $Evidence "viga-a4-windows.pdf"
+        $pdf = Join-Path $Evidence "viga-windows.pdf"
         Press-Button "Exportar PDF"
         Press-Button "Imprimir ou salvar PDF"
         $null = Wait-Ui {

@@ -71,8 +71,13 @@ function Test-Window($package, $phase, $document) {
     } finally {
         $process.Refresh()
         if (-not $process.HasExited) {
-            $null = $process.CloseMainWindow()
-            if (-not $process.WaitForExit(5000)) { Stop-Process -Id $process.Id }
+            if ($phase -ne "draft-before-crash") {
+                $null = $process.CloseMainWindow()
+            }
+            if ($phase -eq "draft-before-crash" -or -not $process.WaitForExit(5000)) {
+                Stop-Process -Id $process.Id -Force
+                $null = $process.WaitForExit(5000)
+            }
         }
         Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
         Remove-Item Env:WEBVIEW2_USER_DATA_FOLDER
@@ -130,6 +135,11 @@ try {
     $after = (Get-FileHash -LiteralPath $document -Algorithm SHA256).Hash
     $report.stages.offlineEditPersisted = $after -ne $before
     $report.stages.updatedSave = $after.ToLowerInvariant()
+    $proof = Join-Path $workspace "Prova de recuperação.mathstruct"
+    $draftWorked = $currentWorked -and (Test-Window $current "draft-before-crash" $proof)
+    $recovered = $draftWorked -and (Test-Window $current "draft-recovered" $proof)
+    $report.stages.draftRecovered = $recovered
+    if ($recovered) { $proofHash = (Get-FileHash -LiteralPath $proof -Algorithm SHA256).Hash }
 
     Invoke-Installer $current.Uninstall
     if ((Get-Installation HKCU) -or (Test-Path -LiteralPath $current.Binary)) {
@@ -138,8 +148,14 @@ try {
     if ((Get-FileHash -LiteralPath $document -Algorithm SHA256).Hash -ne $after) {
         throw "A desinstalação alterou a memória do usuário."
     }
+    if ($recovered) {
+        if ((Get-FileHash -LiteralPath $proof -Algorithm SHA256).Hash -ne $proofHash) {
+            throw "A desinstalação alterou a memória recuperada."
+        }
+        $report.stages.recoveredSave = $proofHash.ToLowerInvariant()
+    }
     $report.stages.uninstall = "Memória preservada"
-    if (-not $priorWorked -or -not $currentWorked -or $after -eq $before) {
+    if (-not $priorWorked -or -not $currentWorked -or -not $recovered -or $after -eq $before) {
         throw "Ciclo do instalador concluído. A verificação da janela requer nova execução."
     }
 } catch {

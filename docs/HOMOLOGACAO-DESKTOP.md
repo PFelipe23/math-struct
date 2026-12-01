@@ -44,7 +44,7 @@ Desinstale no Windows por **Aplicativos instalados**. No Linux remova apenas o A
 
 ## Repetir a verificação no Windows da CI
 
-O disparo manual com `desktop_qualification=true` exercita os instaladores NSIS reais numa conta descartável. A CI registra sistema, revisão, SHA-256, entrada de instalação por usuário, atualização, arquivo do usuário e remoção. A automação da janela usa Windows UI Automation para os controles do WebView2 e espera os diálogos nativos de arquivo em inglês na sessão da CI. Regras de saída temporárias se aplicam ao executável instalado e ao WebView2 durante o teste offline. O artefato `MathStruct-windows-qualification` contém `resultado.json`, capturas e os arquivos gerados até o último passo executado. Use o roteiro interativo para confirmar a recuperação, o gráfico distante e o PDF nativo.
+O disparo manual com `desktop_qualification=true` exercita os instaladores NSIS reais numa conta descartável. A CI registra sistema, revisão, SHA-256, entrada de instalação por usuário, atualização, arquivo do usuário e remoção. A automação da janela usa Windows UI Automation para os controles do WebView2 e espera os diálogos nativos de arquivo em inglês na sessão da CI. Regras de saída temporárias se aplicam ao executável instalado e ao WebView2 durante o teste offline. O artefato `MathStruct-windows-qualification` contém `resultado.json`, capturas, a memória e o PDF gerados até o último passo executado.
 
 ```sh
 gh workflow run ci.yml --ref RAMO_DO_CANDIDATO -f desktop_qualification=true
@@ -111,3 +111,5 @@ No Windows, a 0.1.0 salvou `Memórias de cálculo\Viga · ensaio.mathstruct` pel
 ### Reensaio Windows com o mesmo NSIS
 
 Uma tentativa pela entrada linear da folha parou na identificação do controle pela automação. O reensaio com o mesmo NSIS da revisão `f265e2b` encontrou o campo pela fórmula existente. A 0.2.0 reabriu o arquivo da 0.1.0, alterou `L := 6 m` para `L := 8 m` com a saída de rede bloqueada e salvou no caminho com espaços e acentos. O SHA-256 do arquivo editado foi `907e5edb32c50a9686fb3640dd90bcb604c74d05f9cd985be8d5701bfe6dc2eb` antes e depois de desinstalar. [Reteste aprovado](https://github.com/PFelipe23/math-struct/actions/runs/46766405709)
+
+O reensaio também abriu uma cópia dessa memória com `beam-plot.y = 1090`, localizou a curva pelo navegador e imprimiu pelo painel nativo do WebView2. **Microsoft Print to PDF** produziu duas páginas Carta de 612 × 792 pontos, com 96 kN·m na primeira e o diagrama na segunda, conferidos visualmente. O documento estava configurado em A4. Confira o papel no diálogo nativo quando precisar conservar esse formato no Windows. O PDF registrado teve SHA-256 `90522971560c1eedb38d710b2d8f6b25142b736d937daa2030ee37acf629adb0`. [Impressão Windows pelo mesmo NSIS](https://github.com/PFelipe23/math-struct/actions/runs/46767634403#artifacts)
