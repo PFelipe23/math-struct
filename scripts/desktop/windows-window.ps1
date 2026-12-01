@@ -43,7 +43,8 @@ function MainWindow {
     if ($handle -ne 0) { $automation::FromHandle($handle) }
 }
 
-function Find-Named($name, $control, $window = (MainWindow)) {
+function Find-Named($name, $control) {
+    $window = MainWindow
     if (-not $window) { return }
     $named = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, $name)
     if ($control) {
@@ -57,8 +58,8 @@ function Send-Keys($keys) {
     [System.Windows.Forms.SendKeys]::SendWait($keys)
 }
 
-function Press-Button($name, $window = (MainWindow)) {
-    $button = Wait-Ui { Find-Named $name ([System.Windows.Automation.ControlType]::Button) $window } $name
+function Press-Button($name) {
+    $button = Wait-Ui { Find-Named $name ([System.Windows.Automation.ControlType]::Button) } $name
     $pattern = $null
     if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref] $pattern)) {
         $pattern.Invoke()
@@ -68,13 +69,15 @@ function Press-Button($name, $window = (MainWindow)) {
     }
 }
 
-function Pick-Path($title, $path) {
+function Pick-Path($title, $path, [switch] $PrintProvider) {
     $dialog = Wait-Ui {
         $handle = [MathStructTestWindow]::FindDialog($title)
         if ($handle -eq [IntPtr]::Zero) { return }
         $owner = 0
         $null = [MathStructTestWindow]::GetWindowThreadProcessId($handle, [ref] $owner)
-        if ($owner -eq $AppProcessId) { $handle }
+        if ($owner -eq $AppProcessId) { return $handle }
+        if ($PrintProvider -and (Get-Process -Id $owner -ErrorAction SilentlyContinue).ProcessName -in
+            @("msedgewebview2", "PrintIsolationHost", "splwow64")) { return $handle }
     } "o diálogo nativo de arquivo"
     $null = [MathStructTestWindow]::SetForegroundWindow($dialog)
     $null = Wait-Ui { [MathStructTestWindow]::GetForegroundWindow() -eq $dialog } "o foco do diálogo"
@@ -172,24 +175,12 @@ try {
         $pdf = Join-Path $Evidence "viga-a4-windows.pdf"
         Press-Button "Exportar PDF"
         Press-Button "Imprimir ou salvar PDF"
-        Start-Sleep -Seconds 1
+        $null = Wait-Ui {
+            Find-Named "Print" ([System.Windows.Automation.ControlType]::Button)
+        } "o botão Print no painel nativo"
         Save-WindowCapture "-impressao"
-        $print = Wait-Ui {
-            foreach ($title in @("Print", "Print preview")) {
-                $handle = [MathStructTestWindow]::FindDialog($title)
-                if ($handle -ne [IntPtr]::Zero -and
-                    $handle -eq [MathStructTestWindow]::GetForegroundWindow()) {
-                    return $automation::FromHandle($handle)
-                }
-            }
-        } "o diálogo de impressão nativo"
-        if (Find-Named "Save" ([System.Windows.Automation.ControlType]::Button) $print) {
-            Press-Button "Save" $print
-            Pick-Path "Save As" $pdf
-        } else {
-            Press-Button "Print" $print
-            Pick-Path "Save Print Output As" $pdf
-        }
+        Press-Button "Print"
+        Pick-Path "Save Print Output As" $pdf -PrintProvider
         $null = Wait-Ui {
             (Test-Path -LiteralPath $pdf -PathType Leaf) -and (Get-Item -LiteralPath $pdf).Length -gt 0
         } "o PDF gravado pelo diálogo de impressão"
