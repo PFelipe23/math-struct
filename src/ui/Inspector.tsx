@@ -120,6 +120,7 @@ interface Props {
   onDelete: () => void;
   onJump: (id: string) => void;
   onDiagnosticJump: (id: string) => void;
+  onDiagnosticHelp: (id: string, message: string) => void;
   onClose: () => void;
   onSummary: (id: string) => void;
   navigationStatus: LinkStatusFor;
@@ -146,6 +147,7 @@ export function Inspector({
   onDelete,
   onJump,
   onDiagnosticJump,
+  onDiagnosticHelp,
   onClose,
   onSummary,
   navigationStatus,
@@ -249,6 +251,7 @@ export function Inspector({
               investigation={investigation}
               onInvestigate={setInvestigation}
               onJump={onDiagnosticJump}
+              onHelp={onDiagnosticHelp}
             />
           )}
           <label className="switch">

@@ -133,10 +133,13 @@ import { useDocument, type History } from "./useDocument";
 import { LinkEditor, NavigationDialog, type LinkStatus } from "./NavigationLinks";
 import { DocumentStyles } from "./DocumentStyles";
 import { firstSectionTitle, reflowNoteFormat } from "../core/textFormat";
+import { HelpCenter, type HelpRequest } from "./HelpCenter";
+import { diagnosticHelp } from "../data/help";
+import { instantiateWorkbook, lessonPlacement, lessonRegions } from "../data/workbooks";
 import { verificationSides } from "../core/verification";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
-type Modal = "help" | "templates" | "model" | "replace" | "units" | "styles" | null;
+type Modal = "templates" | "model" | "replace" | "units" | "styles" | null;
 type BrowserLocation = { folder: ReturnType<typeof browserFolderFiles>; member: string };
 type LinkPoint = { regionId: string; linkId: string };
 type DocumentReturn = {
@@ -157,7 +160,6 @@ type LeavingLink = LinkPoint & {
 };
 type NavigationEditorState = { regionId: string; linkId?: string; initialText?: string; opener?: HTMLElement };
 const modalTitles = {
-  help: "Atalhos e ajuda",
   templates: "Novo a partir de modelo",
   model: "Ficha do modelo",
   replace: "Trocar de documento?",
@@ -259,6 +261,8 @@ export function App() {
   const [trail, setTrail] = useState<TrailEntry[]>([]);
   const [leavingLink, setLeavingLink] = useState<LeavingLink | null>(null);
   const [navigationEditor, setNavigationEditor] = useState<NavigationEditorState | null>(null);
+  const [helpRequest, setHelpRequest] = useState<HelpRequest | null>(null);
+  const helpOrigin = useRef<{ opener: HTMLElement | null; region?: string; session: number } | null>(null);
   const [linkFailures, setLinkFailures] = useState<Record<string, { path: string; reason: string }>>({});
   const linkRequest = useRef(0);
   const linkedFileInput = useRef<HTMLInputElement>(null);
@@ -624,6 +628,8 @@ export function App() {
     linkRequest.current++;
     setLeavingLink(null);
     setNavigationEditor(null);
+    setHelpRequest(null);
+    helpOrigin.current = null;
     setLinkFailures({});
     setBrowserLocation(options.browser ?? null);
     if (!options.keepTrail) setTrail([]);
@@ -1028,31 +1034,29 @@ export function App() {
     const ids = new Set(liveSelection);
     return blocks.filter((b) => ids.has(b.id));
   }
+  function addCopies(source: RegionTransfer, at?: Point) {
+    const copies = copyRegions(currentDoc.current, source, at);
+    if (!copies.length) return copies;
+    const first = topLeft(copies);
+    // A second paste must see the new selection, position and capacity.
+    flushSync(() => {
+      edit((d) => ({ ...d, blocks: [...d.blocks, ...copies] }));
+      selectMany(copies.map((b) => b.id));
+      setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, first.y)].id);
+    });
+    if (free && !helpRequest) revealRegion(first);
+    if (copies.some((b) =>
+      (b.kind === "summary" && b.missingTarget) ||
+      (b.kind === "verification" && verificationSides.some((side) => {
+        const operand = b[side];
+        return operand.mode === "result" && operand.missingTarget;
+      })),
+    ))
+      setNotice("Há vínculos sem origem. Selecione a equação de origem no inspetor de cada vínculo.");
+    return copies;
+  }
   function insertCopies(source: RegionTransfer, at?: Point) {
-    try {
-      const copies = copyRegions(doc, source, at);
-      if (!copies.length) return;
-      const first = topLeft(copies);
-      // The next paste must see this selection, position and capacity even in a burst of events.
-      flushSync(() => {
-        edit((d) => ({ ...d, blocks: [...d.blocks, ...copies] }));
-        selectMany(copies.map((b) => b.id));
-        setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, first.y)].id);
-      });
-      if (free) revealRegion(first);
-      if (copies.some((b) =>
-        (b.kind === "summary" && b.missingTarget) ||
-        (b.kind === "verification" && verificationSides.some((side) => {
-          const operand = b[side];
-          return operand.mode === "result" && operand.missingTarget;
-        })),
-      ))
-        setNotice(
-          "Há vínculos sem origem. Selecione a equação de origem no inspetor de cada vínculo.",
-        );
-    } catch (error) {
-      setNotice(problem(error));
-    }
+    try { addCopies(source, at); } catch (error) { setNotice(problem(error)); }
   }
   function duplicate() {
     insertCopies({ documentId: doc.documentId, blocks: selectedRegions() });
@@ -1301,6 +1305,52 @@ export function App() {
     setFileMenu(false);
     setModal("units");
   }
+  function openHelp(request: HelpRequest = {}, region = selection) {
+    const active = document.activeElement;
+    if (!commitEditor()) return;
+    focusRequest.current++;
+    helpOrigin.current = {
+      opener: active instanceof HTMLElement && active !== document.body ? active : null,
+      region, session: session.current,
+    };
+    setFileMenu(false);
+    setHelpRequest(request);
+  }
+  function openErrorHelp(id: string, message: string) {
+    let root = results.get(id)?.diagnostic;
+    while (root?.cause) root = root.cause;
+    const diagnostic = root?.message ?? message;
+    openHelp({ page: diagnosticHelp(diagnostic), diagnostic }, id);
+  }
+  function closeHelp(restoreFocus = true) {
+    const origin = helpOrigin.current;
+    helpOrigin.current = null;
+    setHelpRequest(null);
+    if (!restoreFocus || !origin) return;
+    requestAnimationFrame(() => {
+      if (origin.session !== session.current) return;
+      if (origin.opener?.isConnected && origin.opener.getClientRects().length) {
+        origin.opener.focus({ preventScroll: true });
+        if (document.activeElement === origin.opener) return;
+      }
+      if (origin.region) focusRegion(origin.region);
+      else focusSheet();
+    });
+  }
+  function openWorkbookAsCopy(book: string, chapter?: string) {
+    const next = instantiateWorkbook(book, chapter);
+    closeHelp(false);
+    replace(() => { reset(next); focusSheet(); });
+  }
+  function insertExample(chapter: string) {
+    const example = lessonRegions(chapter);
+    const copies = addCopies(example, lessonPlacement(currentDoc.current, example));
+    closeHelp(false);
+    if (copies.length) {
+      jump(ordered(copies)[0].id);
+      setNotice("Exemplo inserido após as regiões da memória.");
+    }
+  }
   function openStyles() {
     if (!commitEditor()) return;
     setFileMenu(false);
@@ -1350,7 +1400,7 @@ export function App() {
         k = e.key.toLowerCase();
       const writing = isEditorEvent(e);
       if (e.defaultPrevented || e.isComposing) return;
-      if (navigationEditor || leavingLink || modal === "styles") return;
+      if (navigationEditor || leavingLink || helpRequest || modal === "styles") return;
       if (tableEditor && !(control && k === "s")) return;
       if (k === "escape") {
         if (editor) {
@@ -1373,6 +1423,15 @@ export function App() {
         return;
       }
       if (modal) return;
+      if (k === "f1" && !control && !e.altKey && !e.shiftKey && !editor && !writing && !outputOpen && !drafts.recoveryOpen) {
+        e.preventDefault();
+        const id = e.target instanceof Element
+          ? e.target.closest<HTMLElement>("[data-region]")?.dataset.region ?? selection : selection;
+        const error = results.get(id)?.error;
+        if (error) openErrorHelp(id, error);
+        else openHelp();
+        return;
+      }
       if (control && k === "s") {
         e.preventDefault();
         void save(e.shiftKey);
@@ -1535,7 +1594,7 @@ export function App() {
     function copy(e: ClipboardEvent) {
       if (
         editor ||
-        modal ||
+        modal || helpRequest ||
         tableEditor ||
         isEditorEvent(e) ||
         e.defaultPrevented ||
@@ -1555,7 +1614,7 @@ export function App() {
     function paste(e: ClipboardEvent) {
       if (
         editor ||
-        modal ||
+        modal || helpRequest ||
         tableEditor ||
         isEditorEvent(e) ||
         e.defaultPrevented ||
@@ -1649,6 +1708,7 @@ export function App() {
         }
       : undefined,
     onJump: jump,
+    onErrorHelp: openErrorHelp,
     onMove: (id, x, y) => updateId(id, { x, y }),
     onResize: (id, w) => updateId(id, { w }),
     onMark: (p) => {
@@ -1748,6 +1808,7 @@ export function App() {
               )}
               <button onClick={openUnits}>Unidades do documento…</button>
               <button onClick={openStyles}>Estilos da memória…</button>
+              <button onClick={() => openHelp()}><CircleHelp /> Central de ajuda…</button>
               <button
                 onClick={() => {
                   setFileMenu(false);
@@ -1946,9 +2007,9 @@ export function App() {
                 </button>
               )}
             </div>
-            <button className="help-link" onClick={() => setModal("help")}>
+            <button className="help-link" onClick={() => openHelp()}>
               <CircleHelp size={16} />
-              Atalhos e ajuda
+              Central de ajuda
               <ChevronRight size={13} />
             </button>
           </aside>
@@ -2314,6 +2375,7 @@ export function App() {
             onDiagnosticJump={(id) => {
               if (commitEditor()) jump(id, true);
             }}
+            onDiagnosticHelp={openErrorHelp}
             onClose={closeInspector}
             onSummary={(id) => {
               const linked = add("summary", null, {
@@ -2469,6 +2531,10 @@ export function App() {
           closeStyles();
         }} />
       )}
+      {helpRequest && (
+        <HelpCenter request={helpRequest} onClose={() => closeHelp()} onOpen={openWorkbookAsCopy}
+          onInsert={insertExample} />
+      )}
       {modal && modal !== "styles" && (
         <div
           className="scrim"
@@ -2479,11 +2545,7 @@ export function App() {
           <section
             role="dialog"
             aria-modal="true"
-            aria-label={
-              modal === "help"
-                ? "Ajuda"
-                : modal === "replace" ? "Trocar documento" : modalTitles[modal]
-            }
+            aria-label={modal === "replace" ? "Trocar documento" : modalTitles[modal]}
             className={"dialog" + (modal === "templates" || modal === "model" ? " model-dialog" : "")}
           >
             <div className="dialog-title">
@@ -2516,7 +2578,7 @@ export function App() {
                   locais se a gravação automática tiver sido concluída.
                 </p>
                 <div className="dialog-actions">
-                  <button onClick={() => setModal(null)}>
+                  <button autoFocus onClick={() => setModal(null)}>
                     Continuar editando
                   </button>
                   <button
@@ -2531,95 +2593,7 @@ export function App() {
                   </button>
                 </div>
               </>
-            ) : (
-              <>
-                <p>
-                  Clique no espaço livre e digite uma equação ou escolha uma
-                  ferramenta para inserir no ponto marcado. Use a alça esquerda
-                  para mover a região e a direita para ajustar a largura. As
-                  vistas Limites e Páginas mostram a projeção de impressão;
-                  configure papel, orientação, margens e quebras em Papel e
-                  quebras.
-                </p>
-                <dl className="shortcuts">
-                  {[
-                    ["Alt + Enter", "Inserir equação na folha"],
-                    [
-                      "Shift + Enter na equação",
-                      "Confirmar e escrever a próxima",
-                    ],
-                    ["Alt + U na região", "Editar a unidade de saída"],
-                    ["Alt + I", "Levar o foco ao inspetor ou voltar à folha"],
-                    ["Alt + Page Up / Page Down", "Focar a região anterior ou seguinte pela ordem da folha"],
-                    ["Alt + ← na folha", "Voltar ao vínculo que iniciou a navegação"],
-                    ["Ctrl/⌘ + K", "Criar um vínculo de navegação na região ou no trecho selecionado"],
-                    ["Ctrl/⌘ + B / I / U", "Negrito, itálico ou sublinhado no trecho de texto selecionado"],
-                    ["Alt + T no texto", "Inserir uma tabulação sem mudar o foco"],
-                    ["F1 no editor", "Consultar a ajuda do símbolo e voltar com Esc"],
-                    ["Alt + M", "Alternar notação visual e entrada linear"],
-                    [":= / = final", "Definir / avaliar"],
-                    [
-                      "Setas / Tab na fórmula",
-                      "Percorrer partes / próximo campo",
-                    ],
-                    ["Alt + ↑ / ↓", "Ampliar / reduzir seleção matemática"],
-                    ["Alt + P", "Envolver a seleção em parênteses"],
-                    ["Ctrl + S", "Salvar o arquivo"],
-                    ["Ctrl + O", "Abrir uma folha"],
-                    ["Ctrl + P", "Imprimir ou salvar PDF"],
-                    ["Ctrl + Z", "Desfazer"],
-                    ["Ctrl + Shift + Z", "Refazer"],
-                    ["Ctrl / ⌘ + roda", "Zoom no ponto do ponteiro"],
-                    ["Ctrl / ⌘ + mais ou menos", "Zoom no foco do teclado"],
-                    ["Ctrl / ⌘ + 0", "Restaurar zoom de 100%"],
-                    ["Alt + 1", "Enquadrar todo o conteúdo"],
-                    ["Alt + 2", "Voltar à região selecionada"],
-                    [
-                      "Arrastar no vazio",
-                      "Selecionar regiões que tocam o retângulo",
-                    ],
-                    [
-                      "Shift / Ctrl / ⌘ + clique",
-                      "Adicionar ou retirar uma região",
-                    ],
-                    [
-                      "Ctrl / ⌘ + A",
-                      "Selecionar todas as regiões do documento",
-                    ],
-                    [
-                      "Setas / Shift + setas",
-                      "Mover seleção em 1 / 8 px; sem seleção, rolar",
-                    ],
-                    [
-                      "Ctrl / ⌘ + X / C / V",
-                      "Recortar, copiar ou colar regiões",
-                    ],
-                    ["Duplo clique / Enter", "Editar a região na folha"],
-                    [
-                      "Enter / Shift + Enter no texto",
-                      "Novo parágrafo / quebra de linha",
-                    ],
-                    ["Ctrl / ⌘ + Enter", "Confirmar a edição na folha"],
-                    ["Esc durante a edição", "Cancelar e voltar à região"],
-                    ["Ctrl / ⌘ + D", "Duplicar as regiões selecionadas"],
-                    ["Esc", "Limpar seleção ou cancelar arraste"],
-                    ["Delete", "Excluir as regiões selecionadas"],
-                  ].map(([k, v]) => (
-                    <div key={k}>
-                      <dt>{v}</dt>
-                      <dd>
-                        <kbd>{k}</kbd>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="hint">
-                  As contas seguem as regiões de cima para baixo e, na mesma
-                  linha, da esquerda para a direita. Use um vínculo para
-                  apresentar um resultado em outra página.
-                </p>
-              </>
-            )}
+            ) : null}
           </section>
         </div>
       )}

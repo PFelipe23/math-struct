@@ -8,7 +8,7 @@
 | Tab / Shift+Tab | Percorre as regiões visíveis e seus controles. Em um vínculo, use Tab para chegar a **Ir à equação de origem** e Enter para seguir. |
 | Alt+Enter / Enter | Insere uma equação / edita a região em foco. |
 | Alt+M / Ctrl+Enter | Alterna a notação matemática e a entrada linear / confirma a edição e volta à folha. Shift+Enter confirma e insere a próxima equação. |
-| F1 / Esc | Abre a ajuda do símbolo ou da sugestão selecionada / devolve o foco e o cursor à posição em que a ajuda foi aberta. Ctrl+Espaço consulta as sugestões. |
+| F1 / Esc | No editor, abre a ajuda do símbolo ou da sugestão selecionada e devolve o cursor com Esc. Na folha, abre a central ou explica o erro da região em foco. Ctrl+Espaço consulta as sugestões no editor. |
 | Alt+I / Esc | Leva o foco ao inspetor / fecha o inspetor e volta à região. Alt+U foca diretamente a unidade de saída da equação. |
 | Delete / Ctrl+Z | Exclui a região e leva o foco à próxima disponível / desfaz a exclusão e volta à região restaurada. |
 | Ctrl+P / Esc | Abre e fecha a prévia de impressão. A saída devolve o foco ao controle que a abriu ou à região de origem. |
