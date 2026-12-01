@@ -241,6 +241,8 @@ export function App() {
   const tableEditor = doc.blocks.find((b) => b.id === tableEditorId && b.kind === "table");
   function setEditor(target: EditTarget | null) {
     if (target) {
+      // A deferred return from the previous editor must not steal this focus.
+      focusRequest.current++;
       drafts.noteInteraction();
       setHand(false);
     }
@@ -1601,7 +1603,10 @@ export function App() {
     scale,
     onSelect: (id, show, toggle) => choose(id, show, toggle, true),
     onRegionFocus: (id) => {
-      if (!liveSelection.includes(id)) choose(id, false);
+      if (!liveSelection.includes(id)) {
+        focusRequest.current++;
+        choose(id, false);
+      }
     },
     onEdit: openEditor,
     onFollowLink: followNavigationLink,

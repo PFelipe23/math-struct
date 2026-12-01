@@ -181,3 +181,42 @@ test("sair para um endereço web requer confirmação e abre sem referência à 
   expect(await other.evaluate(() => window.opener === null)).toBe(true);
   await expect(page).toHaveTitle("Referências · MathStruct");
 });
+
+test("o retorno de foco pendente não fecha a próxima equação aberta", async ({ page }) => {
+  await page.goto("/");
+  await open(page, worksheet("Troca de editor", [
+    derivation("primeira"), { ...derivation("segunda"), y: 360 },
+  ]), "Troca de editor");
+  await region(page, "primeira").press("Enter");
+  await expect(region(page, "primeira").locator("math-field")).toBeFocused();
+  await page.keyboard.press("Alt+m");
+  const input = region(page, "primeira").getByRole("textbox", { name: "Entrada linear", exact: true });
+  const deferred = await input.evaluate((field) => {
+    // Hold just the frame requested by finishing the first equation.
+    const request = window.requestAnimationFrame;
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => held.push(callback);
+    try {
+      field.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Enter", code: "Enter", ctrlKey: true, bubbles: true, cancelable: true,
+      }));
+    } finally {
+      window.requestAnimationFrame = request;
+    }
+    (window as Window & { resumeOldFocus?: () => void }).resumeOldFocus = () => {
+      for (const callback of held) window.requestAnimationFrame(callback);
+    };
+    return held.length;
+  });
+  expect(deferred).toBeGreaterThan(0);
+  await expect(input).toHaveCount(0);
+  await region(page, "segunda").press("Enter");
+  const next = region(page, "segunda").locator("math-field");
+  await expect(next).toBeFocused();
+  await page.evaluate(async () => {
+    (window as Window & { resumeOldFocus?: () => void }).resumeOldFocus?.();
+    for (let i = 0; i < 4; i++)
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  await expect(next).toBeFocused();
+});
