@@ -43,8 +43,7 @@ function MainWindow {
     if ($handle -ne 0) { $automation::FromHandle($handle) }
 }
 
-function Find-Named($name, $control) {
-    $window = MainWindow
+function Find-Named($name, $control, $window = (MainWindow)) {
     if (-not $window) { return }
     $named = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, $name)
     if ($control) {
@@ -58,8 +57,8 @@ function Send-Keys($keys) {
     [System.Windows.Forms.SendKeys]::SendWait($keys)
 }
 
-function Press-Button($name) {
-    $button = Wait-Ui { Find-Named $name ([System.Windows.Automation.ControlType]::Button) } $name
+function Press-Button($name, $window = (MainWindow)) {
+    $button = Wait-Ui { Find-Named $name ([System.Windows.Automation.ControlType]::Button) $window } $name
     $pattern = $null
     if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref] $pattern)) {
         $pattern.Invoke()
@@ -69,8 +68,7 @@ function Press-Button($name) {
     }
 }
 
-function Pick-Document {
-    $title = if ($Phase -eq "previous") { "Save As" } else { "Open" }
+function Pick-Path($title, $path) {
     $dialog = Wait-Ui {
         $handle = [MathStructTestWindow]::FindDialog($title)
         if ($handle -eq [IntPtr]::Zero) { return }
@@ -80,33 +78,42 @@ function Pick-Document {
     } "o diálogo nativo de arquivo"
     $null = [MathStructTestWindow]::SetForegroundWindow($dialog)
     $null = Wait-Ui { [MathStructTestWindow]::GetForegroundWindow() -eq $dialog } "o foco do diálogo"
-    Set-Clipboard -Value $DocumentPath
+    Set-Clipboard -Value $path
     Send-Keys '%n'
     Send-Keys '^a'
     Send-Keys '^v'
     Send-Keys '{ENTER}'
 }
 
-function Get-SavedFormula {
+function Read-SavedRegions {
     if (-not (Test-Path -LiteralPath $DocumentPath -PathType Leaf)) { return }
     $doc = Get-Content -LiteralPath $DocumentPath -Raw -Encoding Utf8 | ConvertFrom-Json
-    $regions = if ($doc.version -eq 1) { $doc.pages.blocks } else { $doc.blocks }
-    ($regions | Where-Object { $_.id -eq "span" } | Select-Object -First 1).source
+    if ($doc.version -eq 1) { $doc.pages.blocks } else { $doc.blocks }
 }
 
-function Find-FormulaField {
+function Find-FieldByValue($expected, $kind = [System.Windows.Automation.ControlType]::Edit) {
     $window = MainWindow
     if (-not $window) { return }
     $filter = [System.Windows.Automation.PropertyCondition]::new(
-        $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit
+        $automation::ControlTypeProperty, $kind
     )
     foreach ($field in $window.FindAll($descendants, $filter)) {
         $pattern = $null
         if ($field.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref] $pattern) -and
-            $pattern.Current.Value -eq "L := 6 m") {
+            $pattern.Current.Value -eq $expected) {
             return $field
         }
+        if ($field.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref] $pattern) -and
+            [string]$pattern.Current.Value -eq $expected) { return $field }
     }
+}
+
+function Fill-Field($field, $value) {
+    $field.SetFocus()
+    Set-Clipboard -Value $value
+    Send-Keys '^a'
+    Send-Keys '^v'
+    Send-Keys '{TAB}'
 }
 
 function Save-WindowCapture($suffix) {
@@ -133,12 +140,12 @@ try {
     Write-Output "Janela da instalação $Version"
     if ($Phase -eq "previous") {
         Press-Button "Salvar"
-        Pick-Document
-        $null = Wait-Ui { (Get-SavedFormula) -eq "L := 6 m" } "o arquivo salvo pela versão anterior"
+        Pick-Path "Save As" $DocumentPath
+        $null = Wait-Ui { (Read-SavedRegions | Where-Object id -eq "span").source -eq "L := 6 m" } "o arquivo salvo pela versão anterior"
     } else {
         Press-Button "Arquivo"
         Press-Button "Abrir arquivo…"
-        Pick-Document
+        Pick-Path "Open" $DocumentPath
         Start-Sleep -Seconds 1
         if (Find-Named "Trocar documento" ([System.Windows.Automation.ControlType]::Button)) {
             Press-Button "Trocar documento"
@@ -146,14 +153,49 @@ try {
         Press-Button "Vão livre"
         $equation = Wait-Ui { Find-Named "Vão livre" ([System.Windows.Automation.ControlType]::Group) } "a região Vão livre"
         $equation.SetFocus()
-        $field = Wait-Ui { Find-FormulaField } "o campo com a fórmula L := 6 m"
-        $field.SetFocus()
-        Set-Clipboard -Value "L := 8 m"
-        Send-Keys '^a'
-        Send-Keys '^v'
-        Send-Keys '{TAB}'
+        $field = Wait-Ui { Find-FieldByValue "L := 6 m" } "o campo com a fórmula L := 6 m"
+        Fill-Field $field "L := 8 m"
         Press-Button "Salvar"
-        $null = Wait-Ui { (Get-SavedFormula) -eq "L := 8 m" } "a expressão editada offline"
+        $null = Wait-Ui { (Read-SavedRegions | Where-Object id -eq "span").source -eq "L := 8 m" } "a expressão editada offline"
+
+        Press-Button "Diagrama de momento fletor"
+        $plot = Wait-Ui { Find-Named "Diagrama de momento fletor" ([System.Windows.Automation.ControlType]::Group) } "o gráfico"
+        $plot.SetFocus()
+        Press-Button "Posição e tamanho"
+        $height = Wait-Ui {
+            $spinner = Find-FieldByValue "527" ([System.Windows.Automation.ControlType]::Spinner)
+            if ($spinner) { return $spinner }
+            Find-FieldByValue "527"
+        } "a coordenada vertical original"
+        Fill-Field $height "1090"
+        Press-Button "Salvar"
+        $null = Wait-Ui { (Read-SavedRegions | Where-Object id -eq "beam-plot").y -eq 1090 } "o gráfico salvo fora da margem"
+        Save-WindowCapture "-grafico"
+
+        $pdf = Join-Path $Evidence "viga-a4-windows.pdf"
+        Press-Button "Exportar PDF"
+        Press-Button "Imprimir ou salvar PDF"
+        Start-Sleep -Seconds 1
+        Save-WindowCapture "-impressao"
+        $print = Wait-Ui {
+            foreach ($title in @("Print", "Print preview")) {
+                $handle = [MathStructTestWindow]::FindDialog($title)
+                if ($handle -ne [IntPtr]::Zero -and
+                    $handle -eq [MathStructTestWindow]::GetForegroundWindow()) {
+                    return $automation::FromHandle($handle)
+                }
+            }
+        } "o diálogo de impressão nativo"
+        if (Find-Named "Save" ([System.Windows.Automation.ControlType]::Button) $print) {
+            Press-Button "Save" $print
+            Pick-Path "Save As" $pdf
+        } else {
+            Press-Button "Print" $print
+            Pick-Path "Save Print Output As" $pdf
+        }
+        $null = Wait-Ui {
+            (Test-Path -LiteralPath $pdf -PathType Leaf) -and (Get-Item -LiteralPath $pdf).Length -gt 0
+        } "o PDF gravado pelo diálogo de impressão"
     }
     Save-WindowCapture ""
 } catch {
