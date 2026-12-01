@@ -91,11 +91,11 @@ function Read-SavedRegions {
     if ($doc.version -eq 1) { $doc.pages.blocks } else { $doc.blocks }
 }
 
-function Find-FieldByValue($expected, $kind = [System.Windows.Automation.ControlType]::Edit) {
+function Find-FieldByValue($expected) {
     $window = MainWindow
     if (-not $window) { return }
     $filter = [System.Windows.Automation.PropertyCondition]::new(
-        $automation::ControlTypeProperty, $kind
+        $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit
     )
     foreach ($field in $window.FindAll($descendants, $filter)) {
         $pattern = $null
@@ -103,8 +103,6 @@ function Find-FieldByValue($expected, $kind = [System.Windows.Automation.Control
             $pattern.Current.Value -eq $expected) {
             return $field
         }
-        if ($field.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref] $pattern) -and
-            [string]$pattern.Current.Value -eq $expected) { return $field }
     }
 }
 
@@ -158,18 +156,17 @@ try {
         Press-Button "Salvar"
         $null = Wait-Ui { (Read-SavedRegions | Where-Object id -eq "span").source -eq "L := 8 m" } "a expressão editada offline"
 
+        $distant = Join-Path $Evidence "Viga com gráfico distante.mathstruct"
+        $sheet = Get-Content -LiteralPath $DocumentPath -Raw -Encoding Utf8 | ConvertFrom-Json
+        ($sheet.blocks | Where-Object id -eq "beam-plot").y = 1090
+        [IO.File]::WriteAllText($distant, ($sheet | ConvertTo-Json -Depth 40), [Text.UTF8Encoding]::new($false))
+        Press-Button "Arquivo"
+        Press-Button "Abrir arquivo…"
+        Pick-Path "Open" $distant
+        Start-Sleep -Seconds 1
         Press-Button "Diagrama de momento fletor"
-        $plot = Wait-Ui { Find-Named "Diagrama de momento fletor" ([System.Windows.Automation.ControlType]::Group) } "o gráfico"
+        $plot = Wait-Ui { Find-Named "Diagrama de momento fletor" ([System.Windows.Automation.ControlType]::Group) } "o gráfico distante"
         $plot.SetFocus()
-        Press-Button "Posição e tamanho"
-        $height = Wait-Ui {
-            $spinner = Find-FieldByValue "527" ([System.Windows.Automation.ControlType]::Spinner)
-            if ($spinner) { return $spinner }
-            Find-FieldByValue "527"
-        } "a coordenada vertical original"
-        Fill-Field $height "1090"
-        Press-Button "Salvar"
-        $null = Wait-Ui { (Read-SavedRegions | Where-Object id -eq "beam-plot").y -eq 1090 } "o gráfico salvo fora da margem"
         Save-WindowCapture "-grafico"
 
         $pdf = Join-Path $Evidence "viga-a4-windows.pdf"

@@ -48,7 +48,10 @@ O disparo manual com `desktop_qualification=true` exercita os instaladores NSIS 
 
 ```sh
 gh workflow run ci.yml --ref RAMO_DO_CANDIDATO -f desktop_qualification=true
+gh workflow run ci.yml --ref RAMO_COM_O_ROTEIRO -f desktop_artifact_run=46764217142
 ```
+
+O segundo comando reutiliza o NSIS já empacotado. A execução confere o SHA-256 contra o manifesto e registra a revisão do binário separada da revisão do roteiro.
 
 ## Registro da rodada
 
@@ -105,6 +108,6 @@ No Linux, o pacote posterior à sincronização reabriu a viga em um perfil novo
 
 No Windows, a 0.1.0 salvou `Memórias de cálculo\Viga · ensaio.mathstruct` pelo diálogo nativo. A 0.2.0 reabriu essa memória com as regras de saída ativas. A remoção preservou o hash do arquivo salvo `092a4b1ac8d47159421ebd0198f37cf441188adc36ee7e35d72677b4a9addef5`. O teste que tentou usar o campo de edição do inspetor interrompeu a edição nessa resolução de tela. A automação passou a abrir a entrada linear direto na folha.
 
-### Etapas Windows pendentes
+### Reensaio Windows com o mesmo NSIS
 
-A última rodada chegou à região da equação e parou ao localizar o controle `Entrada linear` na interface de acessibilidade. A edição e o salvamento na 0.2.0, a recuperação após fechamento abrupto, o gráfico distante e a geração do PDF nativo ainda precisam ser conferidos na sessão gráfica do Windows. O roteiro acima descreve os passos e os resultados esperados. [Última execução do Windows](https://github.com/PFelipe23/math-struct/actions/runs/46765218146)
+Uma tentativa pela entrada linear da folha parou na identificação do controle pela automação. O reensaio com o mesmo NSIS da revisão `f265e2b` encontrou o campo pela fórmula existente. A 0.2.0 reabriu o arquivo da 0.1.0, alterou `L := 6 m` para `L := 8 m` com a saída de rede bloqueada e salvou no caminho com espaços e acentos. O SHA-256 do arquivo editado foi `907e5edb32c50a9686fb3640dd90bcb604c74d05f9cd985be8d5701bfe6dc2eb` antes e depois de desinstalar. [Reteste aprovado](https://github.com/PFelipe23/math-struct/actions/runs/46766405709)
