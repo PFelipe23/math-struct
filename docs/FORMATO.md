@@ -12,6 +12,7 @@ O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2.
 | `indexBase` | Origem dos índices da memória. Aceita os inteiros `0` e `1`. Arquivos sem o campo usam `1` |
 | `customUnits` | Cadastro opcional de até 64 unidades, com `symbol`, `factor` e `reference`. |
 | `blocks` | Lista única de regiões do documento |
+| `modelInfo` | Ficha opcional da memória derivada de modelo, incluindo autoria, histórico e vista de abertura |
 | `block.id`, `kind`, `label` | Identidade estável, tipo e descrição da região |
 | `block.x`, `block.y`, `block.w` | Coordenadas do canto superior esquerdo e largura em pixels lógicos. A origem `(0, 0)` corresponde ao início da área de conteúdo da primeira folha |
 | `print.paper`, `print.orientation` | `A4`, `A3` ou `Letter` (Carta); `portrait` ou `landscape` |
@@ -31,6 +32,12 @@ O vínculo guarda o ID da equação de origem. Se a origem for removida, o vínc
 A **Área livre** exibe as regiões em suas coordenadas contínuas. Rolar, alternar a grade ou mostrar contornos são operações de visualização. Inserir ou mover uma região nessa vista conserva as quebras de impressão. **Limites** sobrepõe a área útil, as margens e as quebras a esse espaço. A vista **Páginas** e o PDF usam a mesma geometria do papel configurado para cada faixa. As regiões além do papel ficam acessíveis na Área livre e pelo navegador de regiões.
 
 A identificação é independente do padrão local do escritório. Todas as páginas reservam espaço para o cabeçalho mais alto, mesmo quando a imagem aparece apenas na primeira. O nome do arquivo mostra o nome de abertura ou salvamento, sem o caminho de diretórios.
+
+## Ficha do modelo
+
+O campo opcional `modelInfo` armazena a origem (`origin.id`, `title`, `kind`, `author`, `revision`), a descrição, as palavras-chave, o texto de hipóteses e referências e o roteiro. O `kind` é `calculation` para um modelo preenchido ou `style` para um modelo de papel e estilos. O histórico usa até 12 registros com `code` distinto, `date` no formato `AAAA-MM-DD`, `author` e `summary`. O último registro é a revisão atual da memória, independente da revisão original indicada em `origin`.
+
+As preferências `view` registram `mode` (`free`, `limits` ou `pages`), `grid` e `outlines`. A propriedade opcional `equationAppearance` aplica às novas equações o mesmo esquema de fonte, tamanho, cor e negrito de uma região de equação. Usar um modelo cria outro `documentId` sem mudar os IDs internos das regiões, colunas e quebras. A ficha é gravada na memória e nas revisões locais. Ela não cria regiões no quadro de cálculo nem altera coordenadas. No relatório completo, ocupa páginas próprias selecionáveis. [Guia dos modelos](MODELOS.md)
 
 ## Geometria e quebras de impressão
 

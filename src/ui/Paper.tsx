@@ -76,6 +76,7 @@ export interface RegionProps {
 }
 interface Props extends RegionProps {
   reportFileName: string;
+  modelAppendix?: { lines: string[]; total: number };
   projection?: { tile: PrintTile; scale: number; total: number };
   doc: Worksheet;
   page: Sheet;
@@ -851,13 +852,14 @@ export function Paper({
   page,
   index,
   projection,
+  modelAppendix,
   reportFileName,
   ...actions
 }: Props) {
   const g = page.geometry;
   const height = page.contentHeight;
   const report = doc.print.report;
-  const total = projection?.total ?? doc.print.breaks.length;
+  const total = modelAppendix?.total ?? projection?.total ?? doc.print.breaks.length;
   const reportText = (lines: string[]) =>
     lines.map((line, i) => (
       <div className="report-line" key={i}>
@@ -902,7 +904,11 @@ export function Paper({
           <h1>{page.name}</h1>
         </div>
       )}
-      {projection ? (
+      {modelAppendix ? (
+        <section className="page-body model-appendix" aria-label="Ficha do modelo">
+          {reportText(modelAppendix.lines)}
+        </section>
+      ) : projection ? (
         <div
           className="page-body"
           style={{

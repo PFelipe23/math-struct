@@ -1,0 +1,196 @@
+{
+  "format": "openstruct.mathstruct",
+  "version": 2,
+  "documentId": "modelo-viga-biapoiada",
+  "title": "Viga biapoiada",
+  "indexBase": 1,
+  "modelInfo": {
+    "origin": {
+      "id": "viga-biapoiada",
+      "title": "Viga biapoiada",
+      "kind": "calculation",
+      "author": "OpenStruct",
+      "revision": "1.0"
+    },
+    "description": "Reações de apoio e diagrama de momento de uma viga com carga distribuída.",
+    "keywords": [
+      "estática",
+      "vigas",
+      "momento fletor"
+    ],
+    "assumptions": "Apoios simples no plano e vão positivo. A carga vertical descendente é uniforme ao longo de todo o vão. O exemplo calcula esforços e não dimensiona a seção.",
+    "references": "Guia de modelos do MathStruct, seção Viga biapoiada (docs/MODELOS.md). Derivação de R_A por equilíbrio e de M(x) por corte da viga.",
+    "instructions": "1. Em Vão livre, troque L := 6 m por L := 8 m e mantenha q := 12 kN/m.\n2. Confira 96 kN·m no Momento máximo, o pico em 4 m e a conferência de equilíbrio.\n3. Registre a mudança na ficha do modelo, salve a memória e exporte o PDF.",
+    "history": [
+      {
+        "code": "1.0",
+        "date": "2026-11-30",
+        "author": "OpenStruct",
+        "summary": "Modelo inicial com reações, momento, diagrama e conferência de equilíbrio."
+      }
+    ],
+    "view": {
+      "mode": "free",
+      "grid": false,
+      "outlines": false
+    }
+  },
+  "blocks": [
+    {
+      "id": "beam-intro",
+      "kind": "text",
+      "style": "body",
+      "label": "",
+      "text": "Viga simplesmente apoiada com carregamento uniformemente distribuído em todo o vão.",
+      "x": 0,
+      "y": 0,
+      "w": 650
+    },
+    {
+      "id": "beam-figure",
+      "kind": "image",
+      "src": "sketch:beam",
+      "height": 116,
+      "label": "",
+      "x": 0,
+      "y": 45,
+      "w": 678
+    },
+    {
+      "id": "beam-inputs",
+      "kind": "text",
+      "label": "",
+      "style": "heading",
+      "text": "Dados de entrada",
+      "x": 0,
+      "y": 183,
+      "w": 650
+    },
+    {
+      "id": "span",
+      "kind": "equation",
+      "label": "Vão livre",
+      "source": "L := 6 m",
+      "unit": "m",
+      "x": 0,
+      "y": 224,
+      "w": 300,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "load",
+      "kind": "equation",
+      "label": "Carga distribuída",
+      "source": "q := 12 kN/m",
+      "unit": "kN/m",
+      "x": 340,
+      "y": 224,
+      "w": 320,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "beam-analysis",
+      "kind": "text",
+      "label": "",
+      "style": "heading",
+      "text": "Esforços solicitantes",
+      "x": 0,
+      "y": 310,
+      "w": 650
+    },
+    {
+      "id": "reaction",
+      "kind": "equation",
+      "label": "Reação em cada apoio",
+      "source": "R_A := q * L / 2",
+      "unit": "kN",
+      "x": 0,
+      "y": 353,
+      "w": 315,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "moment",
+      "kind": "equation",
+      "label": "Momento máximo",
+      "source": "M_max := q * L^2 / 8",
+      "unit": "kN*m",
+      "x": 340,
+      "y": 353,
+      "w": 337,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "moment-function",
+      "kind": "equation",
+      "label": "Momento ao longo do vão",
+      "source": "M(x) := q * x * (L - x) / 2",
+      "unit": "",
+      "x": 0,
+      "y": 442,
+      "w": 660,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "beam-plot",
+      "kind": "plot",
+      "label": "Diagrama de momento fletor",
+      "expression": "M(x)",
+      "variable": "x",
+      "start": "0 m",
+      "end": "L",
+      "xUnit": "m",
+      "yUnit": "kN*m",
+      "x": 0,
+      "y": 527,
+      "w": 678
+    },
+    {
+      "id": "beam-summary",
+      "kind": "summary",
+      "label": "Momento máximo no vão",
+      "target": "moment",
+      "x": 0,
+      "y": 778,
+      "w": 678
+    },
+    {
+      "id": "model-verification",
+      "kind": "verification",
+      "label": "Conferência de equilíbrio vertical",
+      "x": 0,
+      "y": 1123,
+      "w": 560,
+      "operator": "==",
+      "left": {
+        "mode": "expression",
+        "expression": "2*R_A"
+      },
+      "right": {
+        "mode": "expression",
+        "expression": "q*L"
+      }
+    }
+  ],
+  "print": {
+    "paper": "A4",
+    "orientation": "portrait",
+    "breaks": [
+      {
+        "id": "beam-page",
+        "name": "Viga biapoiada",
+        "startY": 0
+      },
+      {
+        "id": "model-check-page",
+        "name": "Conferência do modelo",
+        "startY": 1123
+      }
+    ]
+  }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Block, Worksheet } from "../core/model";
 import type { Result } from "../core/engine";
+import { modelPrintPages } from "../core/modelInfo";
 import { paperGeometry } from "../core/paper";
 import {
   planPrint,
@@ -69,6 +70,10 @@ export function PrintOutput({
     width: g.bodyWidth,
     height: g.bodyHeight,
   });
+  const appendices = useMemo(
+    () => (open || printing) && !custom && doc.modelInfo ? modelPrintPages(doc.modelInfo, g) : [],
+    [open, printing, custom, doc.modelInfo, g],
+  );
   const originX = custom && Number.isFinite(area.x) ? area.x : 0;
   const layout = useMemo(
     () => ({
@@ -141,10 +146,15 @@ export function PrintOutput({
   );
   if (!plan)
     return <PrintMath.Provider value={true}>{measurement}</PrintMath.Provider>;
-  const { tiles, scale, error } = plan,
-    total = tiles.length,
+  const { tiles, scale } = plan,
+    total = tiles.length + appendices.length,
+    error = total > 256
+      ? "O plano com a ficha do modelo ultrapassa 256 páginas."
+      : plan.empty && appendices.length ? "" : plan.error,
     active = Math.min(current, total);
   const chosen = printNumbers(range, total);
+  const worksheetPages = chosen.filter((page) => page <= tiles.length);
+  const activeTile = tiles[active - 1];
   const warnings =
     measured?.filter((b) => {
       if (
@@ -157,8 +167,25 @@ export function PrintOutput({
       return b.height > g.bodyHeight / scale || b.width > remaining + 1;
     }) ?? [];
   function sheet(n: number) {
-    const tile = tiles[n - 1],
-      ids = new Set(tile.ids);
+    const tile = tiles[n - 1];
+    if (!tile) {
+      const lines = appendices[n - tiles.length - 1];
+      return (
+        <Paper
+          key={n}
+          doc={doc}
+          index={n - 1}
+          reportFileName={reportFileName}
+          results={results}
+          modelAppendix={{ lines, total }}
+          page={{
+            id: String(n), name: "Ficha do modelo", startY: 0,
+            endY: g.bodyHeight, geometry: g, contentHeight: g.bodyHeight, blocks: [],
+          }}
+        />
+      );
+    }
+    const ids = new Set(tile.ids);
     return (
       <Paper
         reportFileName={reportFileName}
@@ -269,14 +296,14 @@ export function PrintOutput({
           {scratchCount > 0 && (
             <p>Regiões omitidas como rascunho: {scratchCount}</p>
           )}
-          {measured && ((!error && chosen.length > 0) || plan.empty) && (
+          {measured && ((!error && worksheetPages.length > 0) || plan.empty) && (
             <PrintDiagnostics
               key={JSON.stringify([custom, area, fit, range])}
               doc={doc}
               boxes={measured}
               area={custom ? area : null}
               tiles={tiles}
-              pages={chosen}
+              pages={worksheetPages}
               results={results}
               onInspect={onInspect}
               onApply={onApply}
@@ -299,7 +326,7 @@ export function PrintOutput({
                 className="export-pages"
                 aria-label="Páginas da prévia"
                 style={{
-                  gridTemplateColumns: `repeat(${tiles[total - 1].column}, max-content)`,
+                  gridTemplateColumns: `repeat(${tiles.at(-1)?.column ?? 1}, max-content)`,
                 }}
               >
                 {tiles.map((t, i) => (
@@ -311,15 +338,26 @@ export function PrintOutput({
                     {i + 1} · L{t.row} C{t.column}
                   </button>
                 ))}
+                {appendices.map((_, i) => {
+                  const n = tiles.length + i + 1;
+                  return (
+                    <button key={n} aria-pressed={active === n} onClick={() => setCurrent(n)}>
+                      {n} · Ficha do modelo
+                    </button>
+                  );
+                })}
               </div>
               <p>
-                Página {active} · X {Math.round(tiles[active - 1].x)} a{" "}
-                {Math.round(tiles[active - 1].x + tiles[active - 1].width)} px ·
-                Y {Math.round(tiles[active - 1].y)} a{" "}
-                {Math.round(tiles[active - 1].y + tiles[active - 1].height)} px
+                Página {active}
+                {activeTile ? (
+                  <> · X {Math.round(activeTile.x)} a{" "}
+                    {Math.round(activeTile.x + activeTile.width)} px ·
+                    Y {Math.round(activeTile.y)} a{" "}
+                    {Math.round(activeTile.y + activeTile.height)} px</>
+                ) : " · Ficha do modelo"}
               </p>
               {scratchCount > 0 &&
-                tiles[active - 1].ids.map((id) => {
+                activeTile?.ids.map((id) => {
                   const block = byId.get(id)!;
                   const origins = scratchOrigins(block, byId, results);
                   return (

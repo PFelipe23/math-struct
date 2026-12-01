@@ -76,7 +76,9 @@ import {
   type Point,
   type Worksheet,
 } from "../core/model";
-import { beam, oscillator } from "../data/examples";
+import { instantiateModel, type TemplateId } from "../data/templates";
+import type { ModelView } from "../core/modelInfo";
+import { ModelGallery, ModelSheet } from "./ModelGallery";
 import { Inspector, kindName, WelcomeHints } from "./Inspector";
 import { PrintOutput } from "./PrintOutput";
 import type {
@@ -123,7 +125,14 @@ import { useDocument } from "./useDocument";
 import { verificationSides } from "../core/verification";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
-type Modal = "help" | "examples" | "replace" | "units" | null;
+type Modal = "help" | "templates" | "model" | "replace" | "units" | null;
+const modalTitles = {
+  help: "Atalhos e ajuda",
+  templates: "Novo a partir de modelo",
+  model: "Ficha do modelo",
+  replace: "Trocar de documento?",
+  units: "Unidades do documento",
+};
 const instruments = [
   { kind: "equation", name: "Equação", Icon: SquareFunction },
   { kind: "text", name: "Texto", Icon: Type },
@@ -174,7 +183,7 @@ export function App() {
   const [pageId, setPageId] = useState(doc.print.breaks[0].id),
     [selectionIds, setSelectionIds] = useState<string[]>([]),
     [insp, setInsp] = useState(false);
-  const [viewMode, setViewMode] = useState<"free" | "limits" | "pages">("free");
+  const [viewMode, setViewMode] = useState<ModelView["mode"]>("free");
   const free = viewMode !== "pages";
   const freeCamera = useRef<Camera | null>(null);
   const [outputOpen, setOutputOpen] = useState(false);
@@ -222,6 +231,15 @@ export function App() {
   const measurement = useRef<HTMLDivElement>(null);
   const layoutBusy = useRef(false);
   const currentDoc = useRef(doc);
+  function applyModelView(view: ModelView) {
+    setViewMode(view.mode);
+    setGrid(view.grid);
+    setOutlines(view.outlines);
+  }
+  useLayoutEffect(() => {
+    // Restoring a local draft can replace the memory without going through reset().
+    if (doc.modelInfo) applyModelView(doc.modelInfo.view);
+  }, [doc.documentId]);
   const [spacePreview, setSpacePreview] = useState<{
     doc: Worksheet;
     positions: Position[];
@@ -510,7 +528,8 @@ export function App() {
     setOpenedName(options.name ?? location?.split(/[\\/]/).pop() ?? null);
     cancelPendingInspector();
     session.current++;
-    setViewMode("free");
+    if (next.modelInfo) applyModelView(next.modelInfo.view);
+    else setViewMode("free");
     freeCamera.current = null;
     setPrintOpen(false);
     setOutputOpen(false);
@@ -622,7 +641,10 @@ export function App() {
           x: 0,
           y: page.startY,
         });
-    const b = { ...createBlock(kind, start.x, start.y), ...extra } as Block;
+    const defaults = createBlock(kind, start.x, start.y);
+    if (defaults.kind === "equation" && doc.modelInfo?.equationAppearance)
+      defaults.appearance = { ...doc.modelInfo.equationAppearance };
+    const b = { ...defaults, ...extra } as Block;
     let placed = point
       ? b
       : placeBlock(
@@ -950,6 +972,11 @@ export function App() {
     setFileMenu(false);
     setModal("units");
   }
+  function openModelDialog(kind: "templates" | "model") {
+    if (!commitEditor()) return;
+    setFileMenu(false);
+    setModal(kind);
+  }
   function print() {
     if (!commitEditor()) return;
     setFileMenu(false);
@@ -1167,9 +1194,10 @@ export function App() {
       window.removeEventListener("paste", paste);
     };
   });
-  const chooseExample = (fn: () => Worksheet) => {
+  const chooseModel = (id: TemplateId) => {
+    if (!commitEditor()) return;
     setModal(null);
-    replace(() => reset(fn()));
+    replace(() => reset(instantiateModel(id)));
   };
   const regionActions: RegionProps = {
     results,
@@ -1290,15 +1318,16 @@ export function App() {
                 <Save />
                 Salvar como…
               </button>
-              <button
-                onClick={() => {
-                  setFileMenu(false);
-                  setModal("examples");
-                }}
-              >
+              <button onClick={() => openModelDialog("templates")}>
                 <BookOpen />
-                Abrir exemplo…
+                Novo a partir de modelo…
               </button>
+              {doc.modelInfo && (
+                <button onClick={() => openModelDialog("model")}>
+                  <FileText />
+                  Ficha do modelo…
+                </button>
+              )}
               <button onClick={openUnits}>Unidades do documento…</button>
               <button
                 onClick={() => {
@@ -1474,21 +1503,27 @@ export function App() {
                   );
                 })}
               </div>
-              <div className="nav-section outline-head">Exemplos</div>
+              <div className="nav-section outline-head">Modelos</div>
               <button
                 className="example-link"
-                onClick={() => chooseExample(beam)}
+                onClick={() => chooseModel("viga-biapoiada")}
               >
                 <BookOpen size={15} />
                 Viga biapoiada
               </button>
               <button
                 className="example-link"
-                onClick={() => chooseExample(oscillator)}
+                onClick={() => chooseModel("oscilador-amortecido")}
               >
                 <Activity size={15} />
                 Oscilador amortecido
               </button>
+              {doc.modelInfo && (
+                <button className="example-link" onClick={() => openModelDialog("model")}>
+                  <FileText size={15} />
+                  Ficha do modelo
+                </button>
+              )}
             </div>
             <button className="help-link" onClick={() => setModal("help")}>
               <CircleHelp size={16} />
@@ -1946,21 +1981,13 @@ export function App() {
             aria-label={
               modal === "help"
                 ? "Ajuda"
-                : modal === "examples"
-                  ? "Exemplos"
-                  : modal === "units" ? "Unidades do documento" : "Trocar documento"
+                : modal === "replace" ? "Trocar documento" : modalTitles[modal]
             }
-            className="dialog"
+            className={"dialog" + (modal === "templates" || modal === "model" ? " model-dialog" : "")}
           >
             <div className="dialog-title">
-              <h2>
-                {modal === "help"
-                  ? "Atalhos e ajuda"
-                  : modal === "examples"
-                    ? "Folhas de exemplo"
-                    : modal === "units" ? "Unidades do documento" : "Trocar de documento?"}
-              </h2>
-              <button aria-label="Fechar" onClick={() => setModal(null)}>
+              <h2>{modalTitles[modal]}</h2>
+              <button aria-label="Fechar" onClick={() => setModal(null)} autoFocus={modal === "templates" || modal === "model"}>
                 <X size={18} />
               </button>
             </div>
@@ -1969,19 +1996,17 @@ export function App() {
                 edit(d => ({ ...d, customUnits: customUnits.length ? customUnits : undefined }));
                 setModal(null);
               }} />
-            ) : modal === "examples" ? (
-              <div className="example-cards">
-                <button onClick={() => chooseExample(beam)}>
-                  <BookOpen />
-                  Viga biapoiada
-                  <ChevronRight />
-                </button>
-                <button onClick={() => chooseExample(oscillator)}>
-                  <Activity />
-                  Oscilador amortecido
-                  <ChevronRight />
-                </button>
-              </div>
+            ) : modal === "templates" ? (
+              <ModelGallery onUse={chooseModel} />
+            ) : modal === "model" ? (
+              doc.modelInfo && (
+                <ModelSheet
+                  key={doc.documentId}
+                  info={doc.modelInfo}
+                  currentView={{ mode: viewMode, grid, outlines }}
+                  onChange={(modelInfo, group) => edit((d) => ({ ...d, modelInfo }), group)}
+                />
+              )
             ) : modal === "replace" ? (
               <>
                 <p>
