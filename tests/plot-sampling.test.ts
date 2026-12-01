@@ -7,7 +7,12 @@ import {
   PLOT_INITIAL_INTERVALS,
 } from "../src/core/plotSampling";
 
-function graph(expression: string, start: string, end: string) {
+function graph(
+  expression: string,
+  start: string,
+  end: string,
+  units?: Pick<Plot, "xUnit" | "yUnit">,
+) {
   const block: Plot = {
     ...createBlock("plot", 20, 20),
     kind: "plot",
@@ -18,6 +23,7 @@ function graph(expression: string, start: string, end: string) {
     end,
     xUnit: "",
     yUnit: "",
+    ...units,
   };
   const r = calculate({ ...blank(), blocks: [block] }).get(block.id)!;
   expect(r.error).toBeUndefined();
@@ -64,6 +70,15 @@ describe("amostragem adaptativa do gráfico XY", () => {
     expect(
       curve.points.slice(1).every((point) => point !== null && point[0] >= 0),
     ).toBe(true);
+  });
+
+  it("preserva as amostras válidas quando outras excedem a faixa da unidade Y", () => {
+    const curve = graph("x", "0 °C", "1e308 °C", { xUnit: "°C", yUnit: "°F" });
+    expect(curve.domain).toEqual([0, 1e308]);
+    expect(curve.yUnit).toBe("°F");
+    expect(curve.points[0]).toEqual([0, 32]);
+    expect(curve.points.at(-1)).toBeNull();
+    expect(curve.points.filter(Boolean).length).toBeGreaterThan(1);
   });
 
   it("mantém a reta de inclinação 1000 contínua com 81 avaliações", () => {
