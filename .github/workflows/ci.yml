@@ -18,6 +18,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: Medir o motor em 300 regiões
+        run: npm run --silent benchmark:engine -- --warmup 2 --repetitions 5 > "$RUNNER_TEMP/benchmark-engine.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MathStruct-engine-benchmark
+          path: ${{ runner.temp }}/benchmark-engine.json
+          if-no-files-found: error
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Leitura dos PDFs nos testes de exportação
