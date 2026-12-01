@@ -1538,6 +1538,8 @@ kbd {
   .print-pages .sheet {
     transform: none;
     margin: 0;
+    /* Native print dialogs can round the PDF paper down by a fraction of a pixel. */
+    max-height: calc(var(--print-paper-height) - 1px);
     break-after: page;
     break-inside: avoid;
     overflow: hidden;

@@ -21,9 +21,8 @@ for (let attempt = 0; attempt < attempts; attempt += 1) {
   }
 }
 
-const page = await browser.contexts()[0].waitForEvent("page", { timeout: 10000 })
-  .catch(() => browser.contexts()[0].pages()[0]);
-if (!page) throw new Error("Janela WebView2 ausente.");
+const context = browser.contexts()[0];
+const page = context.pages()[0] ?? await context.waitForEvent("page", { timeout: 10000 });
 const region = (id) => page.locator(`.editor-paper [data-region="${id}"]`);
 const button = (name) => page.getByRole("button", { name, exact: true });
 const wait = { timeout: 15000 };
