@@ -693,9 +693,55 @@ button.primary:hover:not(:disabled), .navigation-open-url:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-:is(.note, .note-heading) > [data-paragraph] + [data-paragraph] {
+.note-run { text-decoration-line: var(--text-underline, none); font-synthesis: weight style; }
+:is(.note, .note-heading) > :is([data-paragraph], .note-list) + :is([data-paragraph], .note-list),
+.note-list > li + li {
   margin-top: 4px;
 }
+.note-list { margin: 0; padding-inline-start: 25px; }
+.note-list > li, :is(.note, .note-heading) [data-paragraph] {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-synthesis: weight style;
+}
+:is(.note, .note-heading) :is(h2, h3) { margin: 0; }
+.note-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.note-toolbar :is(button, select, input) {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px;
+  font-size: 11px;
+}
+.note-toolbar label { display: grid; font-size: 10px; gap: 2px; }
+.note-toolbar input { width: 62px; }
+.note-toolbar button[aria-pressed="true"], .style-tabs [aria-pressed="true"] {
+  background: var(--pale);
+  color: var(--purple-dark);
+}
+.note-format-preview {
+  max-height: 155px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 5px;
+  margin-top: 5px;
+}
+.style-editor { display: grid; gap: 8px; }
+.style-editor label:not(.switch) { display: grid; gap: 3px; font-size: 12px; }
+.style-editor :is(input:not([type="checkbox"]), select) { min-width: 0; width: 100%; padding: 4px; }
+.style-editor input[type="color"] { height: 30px; }
+.style-editor .style-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; align-items: end; }
+.style-editor .style-sample { border: 1px solid var(--line); border-radius: 4px; padding: 9px; }
+.style-editor .style-tabs button { padding: 5px 8px; }
+.style-editor .hint { margin: 0; }
+.region-decoration summary { cursor: pointer; font-size: 13px; }
 .b-image {
   line-height: 0;
 }
@@ -1472,7 +1518,7 @@ kbd {
 }
 
 .long-formula {
-  font-size: 15px;
+  font-size: var(--math-size, 15px);
 }
 .page-actions {
   display: flex;
