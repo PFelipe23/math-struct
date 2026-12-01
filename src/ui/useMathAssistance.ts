@@ -222,9 +222,7 @@ export function useMathAssistance({
   }
 
   function showHelp(context = request) {
-    if (!context) return false;
-    const kind = context.items[context.active]?.kind;
-    if (kind !== "builtin" && kind !== "unit") return false;
+    if (!context?.items[context.active]) return false;
     setRequest({ ...context, help: true });
     return true;
   }
@@ -250,7 +248,8 @@ export function useMathAssistance({
       if (request?.help) return true;
       return showHelp(request ?? readContext(true));
     }
-    if (!request || request.help || altKey || ctrlKey || metaKey || shiftKey)
+    const editor = mode === "linear" ? input.current : field.current;
+    if (!request || request.help || event.target !== editor || altKey || ctrlKey || metaKey || shiftKey)
       return false;
     if (key === "ArrowDown" || key === "ArrowUp") {
       const size = request.items.length;
@@ -268,7 +267,7 @@ export function useMathAssistance({
       return true;
     }
     if (
-      ["ArrowLeft", "ArrowRight", "Home", "End", "Tab", "Enter"].includes(key)
+      ["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)
     )
       dismiss();
     return false;

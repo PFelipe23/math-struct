@@ -215,7 +215,10 @@ export function PrintOutput({
           ref={dialog}
           className="export-dialog"
           aria-label="Prévia de impressão"
-          onCancel={onClose}
+          onCancel={(event) => {
+            event.preventDefault();
+            onClose();
+          }}
           onKeyDown={(e) => e.stopPropagation()}
         >
           <header>

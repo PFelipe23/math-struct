@@ -44,7 +44,7 @@ import {
   X,
   ChartSpline,
 } from "lucide-react";
-import { calculate } from "../core/engine";
+import { calculate, spokenEquation } from "../core/engine";
 import { resolveUnits } from "../core/units";
 import {
   deserialize,
@@ -144,6 +144,9 @@ const instruments = [
 ] as const;
 function problem(e: unknown) {
   return e instanceof Error ? e.message : String(e);
+}
+function regionElement(id: string) {
+  return document.querySelector<HTMLElement>('.editor-paper [data-region="' + CSS.escape(id) + '"]');
 }
 function isEditorEvent(e: Event) {
   return e
@@ -293,6 +296,15 @@ export function App() {
     [blocks, doc.indexBase, doc.customUnits],
   );
   const errors = [...results.values()].filter((r) => r.error).length;
+  const speech = selected?.kind === "equation" ? spokenEquation(selected, results.get(selected.id)) : "";
+  const lastSpeech = useRef({ id: "", text: "" });
+  const [announcement, setAnnouncement] = useState("");
+  useEffect(() => {
+    const prior = lastSpeech.current;
+    if (prior.id !== selection) setAnnouncement("");
+    else if (speech && speech !== prior.text) setAnnouncement(speech);
+    lastSpeech.current = { id: selection, text: speech };
+  }, [selection, speech]);
   const stage = useRef<HTMLDivElement>(null),
     menu = useRef<HTMLDivElement>(null),
     inputFile = useRef<HTMLInputElement>(null),
@@ -302,6 +314,9 @@ export function App() {
     saved = useRef<Worksheet>(doc);
   const saveInProgress = useRef(false),
     session = useRef(0);
+  const focusRequest = useRef(0);
+  const printOrigin = useRef<{ opener: HTMLElement | null; region: string; session: number } | null>(null);
+  const deletion = useRef<{ region: string; before: Worksheet } | null>(null);
   const pending = useRef<(() => void) | null>(null);
   const scale = free
     ? freeZoom
@@ -502,23 +517,44 @@ export function App() {
       setNotice(problem(e));
     }
   }
+  function focusRegion(id: string) {
+    const origin = session.current, token = ++focusRequest.current;
+    requestAnimationFrame(() => {
+      if (origin !== session.current || token !== focusRequest.current) return;
+      const block = currentDoc.current.blocks.find((b) => b.id === id);
+      if (!block) return;
+      canvas.current?.reveal(block);
+      function place(attempt = 0) {
+        if (origin !== session.current || token !== focusRequest.current) return;
+        const target = regionElement(id);
+        if (!target) {
+          if (attempt < 2) requestAnimationFrame(() => place(attempt + 1));
+          return;
+        }
+        if (!canvas.current) target.scrollIntoView({ block: "nearest", inline: "nearest" });
+        target.focus({ preventScroll: true });
+      }
+      // The free canvas may need a render to mount the newly visible region.
+      requestAnimationFrame(() => place());
+    });
+  }
+  function focusSheet() {
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(".free-stage, .paged-stage")?.focus({ preventScroll: true });
+    });
+  }
   function jump(id: string, revealInFreeView = false) {
-    const b = doc.blocks.find((b) => b.id === id);
+    const current = currentDoc.current;
+    const b = current.blocks.find((b) => b.id === id);
     if (!b) return;
-    setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, b.y)].id);
+    const index = pageIndexAt(current.print.breaks, b.y);
+    const targetPage = pages[index];
+    setPageId(current.print.breaks[index].id);
     choose(id);
-    if (free || b.scratch || revealInFreeView) {
-      if (!free) setViewMode("free");
-      revealRegion(b);
-      return;
-    }
-    requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLElement>(
-          '.editor-paper [data-region="' + CSS.escape(id) + '"]',
-        )
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
-    );
+    if (!free && (b.scratch || revealInFreeView || (targetPage &&
+        (b.x >= targetPage.geometry.bodyWidth || b.y - targetPage.startY >= targetPage.contentHeight))))
+      setViewMode("free");
+    focusRegion(id);
   }
   function reset(
     next: Worksheet,
@@ -528,6 +564,8 @@ export function App() {
     setOpenedName(options.name ?? location?.split(/[\\/]/).pop() ?? null);
     cancelPendingInspector();
     session.current++;
+    printOrigin.current = null;
+    deletion.current = null;
     if (next.modelInfo) applyModelView(next.modelInfo.view);
     else setViewMode("free");
     freeCamera.current = null;
@@ -684,11 +722,20 @@ export function App() {
       setInsp(false);
     return b.id;
   }
-  function remove() {
+  function remove(fromKeyboard = false) {
     if (!liveSelection.length) return;
     const ids = new Set(liveSelection);
+    const before = ordered(blocks);
+    const at = before.findIndex((b) => b.id === selection);
+    const next = before.slice(at + 1).find((b) => !ids.has(b.id)) ??
+      before.slice(0, at).reverse().find((b) => !ids.has(b.id));
+    if (fromKeyboard) deletion.current = { region: selection, before: doc };
     edit((d) => ({ ...d, blocks: d.blocks.filter((b) => !ids.has(b.id)) }));
-    setSelection("");
+    if (fromKeyboard && next) jump(next.id);
+    else {
+      setSelection("");
+      if (fromKeyboard) focusSheet();
+    }
   }
   function selectedRegions() {
     const ids = new Set(liveSelection);
@@ -853,12 +900,7 @@ export function App() {
     if (!editor) return;
     if (patch) updateId(editor.id, patch);
     setEditor(null);
-    if (restoreFocus)
-      document
-        .querySelector<HTMLElement>(
-          '.editor-paper [data-region="' + CSS.escape(editor.id) + '"]',
-        )
-        ?.focus({ preventScroll: true });
+    if (restoreFocus) focusRegion(editor.id);
   }
   function commitEditor() {
     if (!editorRef.current) return true;
@@ -978,9 +1020,32 @@ export function App() {
     setModal(kind);
   }
   function print() {
+    if (outputOpen) return;
+    const active = document.activeElement;
+    const opener = active instanceof HTMLElement && active !== document.body ? active : null;
+    const region = opener?.closest<HTMLElement>(".editor-paper [data-region]")?.dataset.region ?? selection;
     if (!commitEditor()) return;
+    printOrigin.current = { opener, region, session: session.current };
     setFileMenu(false);
     setOutputOpen(true);
+  }
+  function closePreview() {
+    const origin = printOrigin.current;
+    printOrigin.current = null;
+    setOutputOpen(false);
+    requestAnimationFrame(() => {
+      if (!origin || origin.session !== session.current) return;
+      if (origin.opener?.isConnected && origin.opener.getClientRects().length)
+        origin.opener.focus({ preventScroll: true });
+      if (origin.opener && document.activeElement === origin.opener) return;
+      if (origin.region && currentDoc.current.blocks.some((b) => b.id === origin.region)) focusRegion(origin.region);
+      else focusSheet();
+    });
+  }
+  function closeInspector() {
+    setInsp(false);
+    if (selected) focusRegion(selected.id);
+    else focusSheet();
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
@@ -992,6 +1057,11 @@ export function App() {
       if (k === "escape") {
         if (editor) {
           finishEditor();
+          return;
+        }
+        if (e.target instanceof HTMLElement && e.target.closest(".inspector")) {
+          e.preventDefault();
+          closeInspector();
           return;
         }
         setFileMenu(false);
@@ -1020,7 +1090,26 @@ export function App() {
         print();
         return;
       }
+      if (e.altKey && !control && !e.shiftKey && e.code === "KeyI") {
+        e.preventDefault();
+        if (!commitEditor()) return;
+        if (e.target instanceof HTMLElement && e.target.closest(".inspector")) closeInspector();
+        else {
+          focusRequest.current++;
+          flushSync(() => setInsp(true));
+          document.querySelector<HTMLElement>("#worksheet-inspector-title")?.focus();
+        }
+        return;
+      }
       if (editor || writing) return;
+      if (e.altKey && !control && !e.shiftKey && (k === "pageup" || k === "pagedown")) {
+        e.preventDefault();
+        const rows = ordered(blocks);
+        const index = rows.findIndex((b) => b.id === selection);
+        const next = k === "pageup" ? rows[index < 0 ? rows.length - 1 : index - 1] : rows[index + 1];
+        if (next) jump(next.id);
+        return;
+      }
       if (e.altKey && !control && !e.shiftKey && e.code === "KeyU") {
         const focused =
           e.target instanceof Element
@@ -1060,7 +1149,13 @@ export function App() {
       }
       if (control && (k === "z" || k === "y")) {
         e.preventDefault();
-        dispatch({ type: k === "y" || e.shiftKey ? "redo" : "undo" });
+        const undo = k === "z" && !e.shiftKey;
+        const removed = deletion.current;
+        if (undo && removed && history.past.at(-1) === removed.before) {
+          deletion.current = null;
+          flushSync(() => dispatch({ type: "undo" }));
+          jump(removed.region);
+        } else dispatch({ type: undo ? "undo" : "redo" });
         return;
       }
       if (control && !e.altKey && k === "a") {
@@ -1110,7 +1205,7 @@ export function App() {
         window.getSelection()?.isCollapsed
       ) {
         e.preventDefault();
-        remove();
+        remove(true);
         return;
       }
     }
@@ -1219,6 +1314,9 @@ export function App() {
     mark,
     scale,
     onSelect: (id, show, toggle) => choose(id, show, toggle, true),
+    onRegionFocus: (id) => {
+      if (!liveSelection.includes(id)) choose(id, false);
+    },
     onEdit: openEditor,
     editing: editSession
       ? {
@@ -1826,7 +1924,7 @@ export function App() {
               {...regionActions}
             />
           ) : (
-            <div className="stage" ref={stage}>
+            <div className="stage paged-stage" ref={stage} role="region" aria-label="Área de cálculo paginada" tabIndex={0}>
               <div
                 className="paper-frame editor-paper"
                 style={{
@@ -1879,18 +1977,19 @@ export function App() {
             onPage={renamePage}
             onEdit={() => selected && openEditor(selected.id)}
             onImage={() => selected && pickImage(selected.id)}
-            onDelete={remove}
+            onDelete={() => remove()}
             onJump={jump}
             onDiagnosticJump={(id) => {
               if (commitEditor()) jump(id, true);
             }}
-            onClose={() => setInsp(false)}
-            onSummary={(id) =>
-              add("summary", null, {
+            onClose={closeInspector}
+            onSummary={(id) => {
+              const linked = add("summary", null, {
                 target: id,
                 label: selected?.label || "Resultado vinculado",
-              })
-            }
+              });
+              if (linked) focusRegion(linked);
+            }}
           />
         )}
       </main>
@@ -1924,6 +2023,9 @@ export function App() {
         <span className="draft-status">{draftStatus}</span>
         <span>v0.1.0</span>
       </footer>
+      <div className="screen-reader-only" aria-live="polite" aria-atomic="true" data-calculation-announcement>
+        {announcement}
+      </div>
       <input
         type="file"
         className="hidden"
@@ -2048,6 +2150,9 @@ export function App() {
                       "Confirmar e escrever a próxima",
                     ],
                     ["Alt + U na região", "Editar a unidade de saída"],
+                    ["Alt + I", "Levar o foco ao inspetor ou voltar à folha"],
+                    ["Alt + Page Up / Page Down", "Focar a região anterior ou seguinte pela ordem da folha"],
+                    ["F1 no editor", "Consultar a ajuda do símbolo e voltar com Esc"],
                     ["Alt + M", "Alternar notação visual e entrada linear"],
                     [":= / = final", "Definir / avaliar"],
                     [
@@ -2139,13 +2244,14 @@ export function App() {
         open={outputOpen}
         onApply={(position) => {
           applyLayout({ positions: [position] });
-          setOutputOpen(false);
+          closePreview();
         }}
         onInspect={(id) => {
+          printOrigin.current = null;
           setOutputOpen(false);
           jump(id, true);
         }}
-        onClose={() => setOutputOpen(false)}
+        onClose={closePreview}
       />
     </div>
   );

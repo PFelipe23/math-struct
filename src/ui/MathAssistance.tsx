@@ -52,12 +52,11 @@ export function MathSuggestions({
           </li>
         ))}
       </ul>
-      {(items[active]?.kind === "builtin" ||
-        items[active]?.kind === "unit") && (
+      {items[active] && (
         <button type="button" className="text-button" onClick={onHelp}>
           {items[active].kind === "unit"
             ? "Ajuda da unidade (F1)"
-            : "Ajuda da função (F1)"}
+            : items[active].kind === "builtin" ? "Ajuda da função (F1)" : "Ajuda do símbolo (F1)"}
         </button>
       )}
     </div>
@@ -83,13 +82,16 @@ export function MathSymbolHelp({
   }, []);
   const help =
     item.kind === "builtin" ? nativeFunctions.get(item.name) : undefined;
+  const heading = help?.description ?? (item.kind === "unit"
+    ? `Unidade ${item.name}`
+    : `${categories[item.kind]} ${prettyName(item.name)}`);
   return (
     <section
       className="math-assistance math-function-help"
       aria-labelledby={id}
     >
       <h4 ref={title} id={id} tabIndex={-1}>
-        {help?.description ?? `Unidade ${item.name}`}
+        {heading}
       </h4>
       {help ? (
         <>
@@ -100,12 +102,14 @@ export function MathSymbolHelp({
           </p>
         </>
       ) : (
-        <p>{item.detail}</p>
+        <p>{item.detail || "Este símbolo está disponível nesta posição da folha."}</p>
       )}
       <div className="inline-tools">
-        <button type="button" onClick={() => onInsert()}>
-          {help ? "Inserir modelo" : "Inserir unidade"}
-        </button>
+        {(help || item.kind === "unit") && (
+          <button type="button" onClick={() => onInsert()}>
+            {help ? "Inserir modelo" : "Inserir unidade"}
+          </button>
+        )}
         {help && (
           <button
             type="button"

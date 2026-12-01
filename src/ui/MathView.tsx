@@ -146,6 +146,7 @@ export function VisualEditor({
       if (!active || !host.current) return;
       const input = document.createElement("math-field") as MathfieldElement;
       input.setAttribute("aria-label", "Equação visual");
+      input.setAttribute("aria-keyshortcuts", "Control+Space F1 Alt+M");
       input.mathVirtualKeyboardPolicy = "manual";
       input.smartMode = false;
       input.onExport = (_, latex) => {
@@ -382,6 +383,8 @@ export function VisualEditor({
           onPointerDown={assistance.dismiss}
           className="source-input"
           aria-label="Entrada linear"
+          aria-autocomplete="list"
+          aria-keyshortcuts="Control+Space F1 Alt+M"
           value={linear}
           maxLength={1200}
           onChange={(e) => {

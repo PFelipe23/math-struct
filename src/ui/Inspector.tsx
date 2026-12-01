@@ -160,7 +160,7 @@ export function Inspector({
   return (
     <aside className="inspector">
       <div className="panel-head">
-        <h2>
+        <h2 id="worksheet-inspector-title" tabIndex={-1}>
           <SlidersHorizontal size={15} /> Inspetor
         </h2>
         <button className="icon" aria-label="Fechar inspetor" onClick={onClose}>

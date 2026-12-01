@@ -56,7 +56,7 @@ test("rascunhos alimentam a folha, sobrevivem à reabertura e ficam fora do PDF"
   await flag.check();
   await expect(
     page.locator('.editor-paper [data-region="q"]'),
-  ).toHaveAccessibleDescription("Rascunho omitido do relatório");
+  ).toHaveAccessibleDescription(/Rascunho omitido do relatório/);
   await page.getByRole("button", { name: "Desfazer", exact: true }).click();
   await expect(flag).not.toBeChecked();
   await page.getByRole("button", { name: "Refazer", exact: true }).click();

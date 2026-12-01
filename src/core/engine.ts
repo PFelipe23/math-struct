@@ -16,6 +16,7 @@ import {
 } from "./temperature";
 import type { Block, DataTable, Equation, IndexBase, Plot, Verification, Worksheet } from "./model";
 import { DEFAULT_INDEX_BASE, ordered } from "./model";
+import { speakFormula, speakUnit } from "./mathSpeech";
 import { verificationSymbols, type VerificationReport, type VerificationSide } from "./verification";
 import { adaptiveSamples } from "./plotSampling";
 import { rangeLength, type IterationName } from "./iteration";
@@ -216,6 +217,7 @@ export interface Result extends DefinitionReferences {
   scope?: "global";
   evaluate?: boolean;
   latex: string;
+  spokenExpression?: string;
   printTerms?: string[];
   printSubstitution?: string[];
   value?: Value;
@@ -264,6 +266,15 @@ export const unitText = (u: string) =>
     .replace(/\s*\/\s*/g, "/");
 export const quantityText = (n: number, u: string, precision = 12) =>
   numberText(n, precision) + (u ? " " + unitText(u) : "");
+export function spokenEquation(block: Equation, result?: Result) {
+  const expression = result?.spokenExpression ??
+    (block.sourceFormat === "latex" ? "Rascunho na notação matemática" :
+      block.source.trim() ? "Expressão " + block.source : "Equação vazia");
+  if (result?.error) return `${expression}. Erro. ${result.error}`;
+  if (result?.number !== undefined)
+    return `${expression}. Resultado ${numberText(result.number, block.precision)}${result.unit ? ". Unidade " + speakUnit(result.unit) : ""}.`;
+  return result?.display ? `${expression}. Resultado ${result.display}.` : expression + ".";
+}
 const isUnit = (a: Value): a is Unit =>
   typeof a === "object" && a !== null && "isUnit" in a && a.isUnit === true;
 export interface VectorValue {
@@ -1561,6 +1572,9 @@ function equation(
     };
     const definitionScope = s.params ? copyScope(scope) : scope;
     for (const p of s.params ?? []) definitionScope.set(p, { id: "" });
+    result.spokenExpression = speakFormula(s, n, (symbol) =>
+      !definitionScope.has(symbol) && (isUnitName(symbol) || !!scope.units?.names.has(symbol)),
+    );
     result.printTerms = statementLatex(
       s,
       n,

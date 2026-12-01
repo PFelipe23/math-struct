@@ -559,6 +559,19 @@ button.primary:hover:not(:disabled) {
   z-index: 2;
   outline-style: solid;
 }
+.editor-paper .block:focus-visible {
+  outline: 2px solid #443285;
+  outline-offset: 3px;
+}
+.screen-reader-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .block .drag,
 .block .resize {
   position: absolute;
