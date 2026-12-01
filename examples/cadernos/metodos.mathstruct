@@ -1,0 +1,354 @@
+{
+  "format": "openstruct.mathstruct",
+  "version": 2,
+  "documentId": "caderno-metodos",
+  "title": "Caderno · Medições e métodos numéricos",
+  "indexBase": 1,
+  "blocks": [
+    {
+      "kind": "text",
+      "id": "metodos-indice",
+      "x": 32,
+      "y": 22,
+      "w": 575,
+      "label": "",
+      "text": "Índice do caderno",
+      "style": "heading"
+    },
+    {
+      "kind": "text",
+      "id": "metodos-guia",
+      "x": 32,
+      "y": 70,
+      "w": 575,
+      "label": "",
+      "text": "Exercícios autorais com medições fictícias e referências numéricas simples para conferir as contas.",
+      "style": "body"
+    },
+    {
+      "kind": "text",
+      "id": "metodos-capitulos",
+      "x": 32,
+      "y": 132,
+      "w": 575,
+      "label": "",
+      "text": "Interpolar uma força medida\nEncontrar uma raiz por bisseção\nResolver um sistema linear",
+      "style": "body",
+      "links": [
+        {
+          "id": "metodos-link1",
+          "label": "Interpolar uma força medida",
+          "inlineText": "Interpolar uma força medida",
+          "destination": {
+            "kind": "anchor",
+            "regionId": "int-titulo",
+            "hint": "Interpolar uma força medida"
+          }
+        },
+        {
+          "id": "metodos-link2",
+          "label": "Encontrar uma raiz por bisseção",
+          "inlineText": "Encontrar uma raiz por bisseção",
+          "destination": {
+            "kind": "anchor",
+            "regionId": "bis-titulo",
+            "hint": "Encontrar uma raiz por bisseção"
+          }
+        },
+        {
+          "id": "metodos-link3",
+          "label": "Resolver um sistema linear",
+          "inlineText": "Resolver um sistema linear",
+          "destination": {
+            "kind": "anchor",
+            "regionId": "sis-titulo",
+            "hint": "Resolver um sistema linear"
+          }
+        }
+      ],
+      "formatting": {
+        "version": 1,
+        "paragraphs": [
+          {
+            "index": 0,
+            "list": "number"
+          },
+          {
+            "index": 1,
+            "list": "number"
+          },
+          {
+            "index": 2,
+            "list": "number"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "id": "int-titulo",
+      "x": 32,
+      "y": 950,
+      "w": 575,
+      "label": "",
+      "text": "Interpolar uma força medida",
+      "style": "heading",
+      "anchor": "Interpolar uma força medida"
+    },
+    {
+      "kind": "text",
+      "id": "int-explicacao",
+      "x": 32,
+      "y": 1005,
+      "w": 575,
+      "label": "",
+      "text": "Entre 2 e 4 mm, a força cresce de 8 a 20 kN. Em 3 mm, o ponto está na metade do trecho e a estimativa é 14 kN. Ir ao resultado.",
+      "style": "body",
+      "links": [
+        {
+          "id": "int-salto",
+          "label": "Ir ao resultado",
+          "inlineText": "Ir ao resultado",
+          "destination": {
+            "kind": "anchor",
+            "regionId": "int-estimativa",
+            "hint": "Força interpolada"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "table",
+      "id": "int-dados",
+      "x": 32,
+      "y": 1080,
+      "w": 408,
+      "label": "Medições fictícias",
+      "mode": "input",
+      "target": "",
+      "columns": [
+        {
+          "id": "colCadernoX",
+          "title": "Deslocamento",
+          "unit": "mm"
+        },
+        {
+          "id": "colCadernoF",
+          "title": "Força",
+          "unit": "kN"
+        }
+      ],
+      "rows": [
+        [
+          "0",
+          "0"
+        ],
+        [
+          "2",
+          "8"
+        ],
+        [
+          "4",
+          "20"
+        ]
+      ]
+    },
+    {
+      "kind": "equation",
+      "id": "int-estimativa",
+      "x": 32,
+      "y": 1315,
+      "w": 408,
+      "label": "Estimativa a 3 mm",
+      "source": "interpolar(dados(colCadernoX); dados(colCadernoF); 3*@mm) =",
+      "unit": "kN",
+      "precision": 6,
+      "substitution": false,
+      "anchor": "Força interpolada"
+    },
+    {
+      "kind": "text",
+      "id": "int-desafio",
+      "x": 32,
+      "y": 1443,
+      "w": 575,
+      "label": "",
+      "text": "Exercício: consulte 3,5 mm. Previsão: 17 kN, três quartos do caminho entre 8 e 20 kN.",
+      "style": "body"
+    },
+    {
+      "kind": "text",
+      "id": "bis-titulo",
+      "x": 32,
+      "y": 1880,
+      "w": 575,
+      "label": "",
+      "text": "Encontrar uma raiz por bisseção",
+      "style": "heading",
+      "anchor": "Encontrar uma raiz por bisseção"
+    },
+    {
+      "kind": "text",
+      "id": "bis-explicacao",
+      "x": 32,
+      "y": 1935,
+      "w": 575,
+      "label": "",
+      "text": "O resíduo x² − 2 é negativo em 1 e positivo em 2. A bisseção reduz o intervalo até aproximar a raiz positiva. Ir ao resultado.",
+      "style": "body",
+      "links": [
+        {
+          "id": "bis-salto",
+          "label": "Ir ao resultado",
+          "inlineText": "Ir ao resultado",
+          "destination": {
+            "kind": "anchor",
+            "regionId": "bis-raiz",
+            "hint": "Raiz aproximada"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "equation",
+      "id": "bis-funcao",
+      "x": 32,
+      "y": 2015,
+      "w": 408,
+      "label": "Função resíduo",
+      "source": "ex_res(x) := x^2 - 2",
+      "unit": "",
+      "precision": 6,
+      "substitution": false
+    },
+    {
+      "kind": "equation",
+      "id": "bis-raiz",
+      "x": 32,
+      "y": 2115,
+      "w": 408,
+      "label": "Raiz positiva",
+      "source": "raiz(ex_res; 1; 2; 1e-8; 100) =",
+      "unit": "",
+      "precision": 9,
+      "substitution": false,
+      "anchor": "Raiz aproximada"
+    },
+    {
+      "kind": "text",
+      "id": "bis-desafio",
+      "x": 32,
+      "y": 2380,
+      "w": 575,
+      "label": "",
+      "text": "Exercício: procure a raiz entre −2 e −1. Previsão: aproximadamente −1,41421356. Confira o resíduo no inspetor.",
+      "style": "body"
+    },
+    {
+      "kind": "text",
+      "id": "sis-titulo",
+      "x": 32,
+      "y": 2810,
+      "w": 575,
+      "label": "",
+      "text": "Resolver um sistema linear",
+      "style": "heading",
+      "anchor": "Resolver um sistema linear"
+    },
+    {
+      "kind": "text",
+      "id": "sis-explicacao",
+      "x": 32,
+      "y": 2865,
+      "w": 575,
+      "label": "",
+      "text": "As equações 3x + y = 9 e x + 2y = 8 têm solução x = 2 e y = 3. Substitua os valores nas duas linhas para conferir. Ir ao resultado.",
+      "style": "body",
+      "links": [
+        {
+          "id": "sis-salto",
+          "label": "Ir ao resultado",
+          "inlineText": "Ir ao resultado",
+          "destination": {
+            "kind": "anchor",
+            "regionId": "sis-solucao",
+            "hint": "Solução do sistema"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "equation",
+      "id": "sis-matriz",
+      "x": 32,
+      "y": 2940,
+      "w": 408,
+      "label": "Matriz do sistema",
+      "source": "ex_K := [[3; 1]; [1; 2]]",
+      "unit": "",
+      "precision": 6,
+      "substitution": false
+    },
+    {
+      "kind": "equation",
+      "id": "sis-vetor",
+      "x": 32,
+      "y": 3060,
+      "w": 408,
+      "label": "Termos independentes",
+      "source": "ex_F := [9; 8]",
+      "unit": "",
+      "precision": 6,
+      "substitution": false
+    },
+    {
+      "kind": "equation",
+      "id": "sis-solucao",
+      "x": 32,
+      "y": 3180,
+      "w": 408,
+      "label": "Coluna solução",
+      "source": "resolverLinear(ex_K; ex_F) =",
+      "unit": "",
+      "precision": 6,
+      "substitution": false,
+      "anchor": "Solução do sistema"
+    },
+    {
+      "kind": "text",
+      "id": "sis-desafio",
+      "x": 32,
+      "y": 3470,
+      "w": 575,
+      "label": "",
+      "text": "Exercício: use os termos [18; 16]. Previsão: [4; 6]. Com a matriz fixa, dobrar os termos dobra a solução.",
+      "style": "body"
+    }
+  ],
+  "print": {
+    "paper": "A4",
+    "orientation": "portrait",
+    "breaks": [
+      {
+        "id": "metodos-p0",
+        "name": "Índice",
+        "startY": 0
+      },
+      {
+        "id": "metodos-p1",
+        "name": "Interpolar uma força medida",
+        "startY": 930
+      },
+      {
+        "id": "metodos-p2",
+        "name": "Encontrar uma raiz por bisseção",
+        "startY": 1860
+      },
+      {
+        "id": "metodos-p3",
+        "name": "Resolver um sistema linear",
+        "startY": 2790
+      }
+    ]
+  }
+}

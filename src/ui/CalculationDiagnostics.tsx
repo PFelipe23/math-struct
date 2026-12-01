@@ -18,6 +18,7 @@ export function CalculationDiagnostics({
   investigation,
   onInvestigate,
   onJump,
+  onHelp,
 }: {
   blocks: readonly Block[];
   results: Map<string, Result>;
@@ -25,6 +26,7 @@ export function CalculationDiagnostics({
   investigation: string;
   onInvestigate: (id: string) => void;
   onJump: (id: string) => void;
+  onHelp?: (regionId: string, message: string) => void;
 }) {
   const findings = [...results.values()].flatMap((r) =>
     r.diagnostic ? [r.diagnostic] : [],
@@ -100,6 +102,8 @@ export function CalculationDiagnostics({
         ))}
       </ol>
       <p>{current.message}</p>
+      {onHelp && <button type="button" className="text-button"
+        onClick={() => onHelp(current.regionId, current.message)}>Ajuda sobre este erro</button>}
       {current.formula && (
         <div className="diagnostic-formula">
           <span>{current.detail}</span>

@@ -172,8 +172,8 @@ function message(cause: unknown) {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-export function NavigationDialog({ title, onClose, children }: {
-  title: string; onClose: () => void; children: ReactNode;
+export function NavigationDialog({ title, onClose, children, className = "" }: {
+  title: string; onClose: () => void; children: ReactNode; className?: string;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -182,7 +182,7 @@ export function NavigationDialog({ title, onClose, children }: {
     node.showModal();
     return () => { if (node.open) node.close(); };
   }, []);
-  return <dialog ref={dialog} className="dialog navigation-dialog" aria-labelledby={id}
+  return <dialog ref={dialog} className={`dialog navigation-dialog ${className}`} aria-labelledby={id}
     onCancel={(e) => { e.preventDefault(); onClose(); }}>
     <div className="dialog-title">
       <h2 id={id}>{title}</h2>

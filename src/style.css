@@ -636,6 +636,45 @@ button.primary:hover:not(:disabled), .navigation-open-url:hover {
 }
 .navigation-dialog { width: min(440px, calc(100% - 32px)); }
 .navigation-dialog::backdrop { background: #1f253962; }
+.navigation-dialog.help-dialog { width: min(760px, calc(100% - 24px)); }
+.help-dialog h3 { margin: 12px 0 6px; font-size: 18px; }
+.help-dialog h3:focus { outline-offset: 4px; }
+.help-dialog .help-caption { margin-top: -10px; color: var(--muted); }
+.help-search { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 0.32fr); gap: 10px; }
+.help-field { display: grid; gap: 4px; font-size: 12px; }
+.help-field :is(input, select, textarea) { min-width: 0; padding: 6px 7px; color: inherit; }
+.help-field textarea { resize: vertical; }
+.help-tabs { margin-top: 12px; padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+.help-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.help-tabs button, .help-actions .outline, .help-personal button { padding: 6px 8px; }
+.help-tabs [aria-current="page"], .help-personal [aria-pressed="true"] { background: var(--pale); color: var(--purple-dark); }
+.help-content :is(code, a) { overflow-wrap: anywhere; }
+.help-books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.help-books button { min-width: 0; justify-content: flex-start; padding: 10px; text-align: left; }
+.help-books span { display: grid; gap: 3px; }
+.help-books small { color: var(--muted); }
+.help-diagnostic { padding: 8px 10px; background: #fdf2ec; border-radius: 5px; }
+.help-diagnostic strong { display: block; }
+.help-example { margin: 10px 0; font-size: 13px; }
+.help-example dt { font-weight: 620; }
+.help-example dd { margin: 3px 0 10px; line-height: 1.5; }
+.help-chapters, .help-personal { margin-top: 12px; }
+.help-personal { padding-top: 10px; display: grid; justify-items: start; gap: 7px; border-top: 1px solid var(--line); }
+.help-personal .help-field { width: 100%; }
+.help-personal p { margin: 0; }
+.help-index { padding-inline-start: 22px; }
+.help-index li + li { margin-top: 4px; }
+.help-table-scroll { max-width: 100%; overflow: auto; }
+.help-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.help-table :is(th, td) { padding: 7px 6px; text-align: left; border-bottom: 1px solid var(--line); }
+.help-table button { display: inline; text-align: left; }
+.help-community { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 15px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 11px; }
+.help-community span { width: 100%; color: var(--muted); }
+.help-community a { display: inline-flex; gap: 3px; align-items: center; }
+@media (max-width: 520px) {
+  .help-books { grid-template-columns: 1fr; }
+  .help-search { grid-template-columns: minmax(0, 1fr); }
+}
 .navigation-dialog .dialog-actions { flex-wrap: wrap; }
 .navigation-open-url {
   display: inline-flex;
@@ -825,6 +864,7 @@ button.primary:hover:not(:disabled), .navigation-open-url:hover {
 .formula-error svg {
   flex: none;
 }
+.formula-error button { color: inherit; padding: 2px; align-self: flex-start; }
 .error {
   padding: 8px;
 }

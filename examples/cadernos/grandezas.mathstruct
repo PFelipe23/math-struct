@@ -1,0 +1,273 @@
+{
+  "format": "openstruct.mathstruct",
+  "version": 2,
+  "documentId": "caderno-grandezas",
+  "title": "Caderno · Grandezas e unidades",
+  "indexBase": 1,
+  "blocks": [
+    {
+      "kind": "text",
+      "id": "grandezas-indice",
+      "x": 32,
+      "y": 22,
+      "w": 575,
+      "label": "",
+      "text": "Índice do caderno",
+      "style": "heading"
+    },
+    {
+      "kind": "text",
+      "id": "grandezas-guia",
+      "x": 32,
+      "y": 70,
+      "w": 575,
+      "label": "",
+      "text": "Exercícios autorais com números didáticos. Mude uma entrada na sua cópia e confronte o resultado com a previsão.",
+      "style": "body"
+    },
+    {
+      "kind": "text",
+      "id": "grandezas-capitulos",
+      "x": 32,
+      "y": 132,
+      "w": 575,
+      "label": "",
+      "text": "Somar comprimentos\nConverter uma tensão",
+      "style": "body",
+      "links": [
+        {
+          "id": "grandezas-link1",
+          "label": "Somar comprimentos",
+          "inlineText": "Somar comprimentos",
+          "destination": {
+            "kind": "anchor",
+            "regionId": "comp-titulo",
+            "hint": "Somar comprimentos"
+          }
+        },
+        {
+          "id": "grandezas-link2",
+          "label": "Converter uma tensão",
+          "inlineText": "Converter uma tensão",
+          "destination": {
+            "kind": "anchor",
+            "regionId": "ten-titulo",
+            "hint": "Converter uma tensão"
+          }
+        }
+      ],
+      "formatting": {
+        "version": 1,
+        "paragraphs": [
+          {
+            "index": 0,
+            "list": "number"
+          },
+          {
+            "index": 1,
+            "list": "number"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "text",
+      "id": "comp-titulo",
+      "x": 32,
+      "y": 950,
+      "w": 575,
+      "label": "",
+      "text": "Somar comprimentos",
+      "style": "heading",
+      "anchor": "Somar comprimentos"
+    },
+    {
+      "kind": "text",
+      "id": "comp-explicacao",
+      "x": 32,
+      "y": 1005,
+      "w": 575,
+      "label": "",
+      "text": "1,2 m e 35 cm medem comprimento. Como 35 cm = 0,35 m, a soma vale 1,55 m. Ir ao resultado.",
+      "style": "body",
+      "links": [
+        {
+          "id": "comp-salto",
+          "label": "Ir ao resultado",
+          "inlineText": "Ir ao resultado",
+          "destination": {
+            "kind": "anchor",
+            "regionId": "comp-soma",
+            "hint": "Resultado da soma"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "equation",
+      "id": "comp-l1",
+      "x": 32,
+      "y": 1075,
+      "w": 408,
+      "label": "Comprimento inicial",
+      "source": "ex_base := 1.2*@m",
+      "unit": "m",
+      "precision": 6,
+      "substitution": false
+    },
+    {
+      "kind": "equation",
+      "id": "comp-l2",
+      "x": 32,
+      "y": 1165,
+      "w": 408,
+      "label": "Comprimento acrescentado",
+      "source": "ex_incremento := 35*@cm",
+      "unit": "cm",
+      "precision": 6,
+      "substitution": false
+    },
+    {
+      "kind": "equation",
+      "id": "comp-soma",
+      "x": 32,
+      "y": 1255,
+      "w": 408,
+      "label": "Soma em metros",
+      "source": "ex_base + ex_incremento =",
+      "unit": "m",
+      "precision": 6,
+      "substitution": false,
+      "anchor": "Resultado da soma"
+    },
+    {
+      "kind": "summary",
+      "id": "comp-resumo",
+      "x": 32,
+      "y": 1365,
+      "w": 408,
+      "label": "Comprimento total",
+      "target": "comp-soma"
+    },
+    {
+      "kind": "text",
+      "id": "comp-desafio",
+      "x": 32,
+      "y": 1476,
+      "w": 575,
+      "label": "",
+      "text": "Exercício: mude o comprimento acrescentado para 80 cm. Previsão: 2 m, pois 1,2 + 0,8 = 2.",
+      "style": "body"
+    },
+    {
+      "kind": "text",
+      "id": "ten-titulo",
+      "x": 32,
+      "y": 1880,
+      "w": 575,
+      "label": "",
+      "text": "Converter uma tensão",
+      "style": "heading",
+      "anchor": "Converter uma tensão"
+    },
+    {
+      "kind": "text",
+      "id": "ten-explicacao",
+      "x": 32,
+      "y": 1935,
+      "w": 575,
+      "label": "",
+      "text": "Divida força pela área. 24 kN equivalem a 24.000 N e 1 N/mm² equivale a 1 MPa. Ir ao resultado.",
+      "style": "body",
+      "links": [
+        {
+          "id": "ten-salto",
+          "label": "Ir ao resultado",
+          "inlineText": "Ir ao resultado",
+          "destination": {
+            "kind": "anchor",
+            "regionId": "ten-tensao",
+            "hint": "Tensão em MPa"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "equation",
+      "id": "ten-forca",
+      "x": 32,
+      "y": 2005,
+      "w": 408,
+      "label": "Força",
+      "source": "ex_forca := 24*@kN",
+      "unit": "kN",
+      "precision": 6,
+      "substitution": false
+    },
+    {
+      "kind": "equation",
+      "id": "ten-area",
+      "x": 32,
+      "y": 2095,
+      "w": 408,
+      "label": "Área",
+      "source": "ex_area := 600*@mm^2",
+      "unit": "mm^2",
+      "precision": 6,
+      "substitution": false
+    },
+    {
+      "kind": "equation",
+      "id": "ten-tensao",
+      "x": 32,
+      "y": 2185,
+      "w": 408,
+      "label": "Força por unidade de área",
+      "source": "ex_forca/ex_area =",
+      "unit": "MPa",
+      "precision": 6,
+      "substitution": false,
+      "anchor": "Tensão em MPa"
+    },
+    {
+      "kind": "summary",
+      "id": "ten-resumo",
+      "x": 32,
+      "y": 2295,
+      "w": 408,
+      "label": "Tensão calculada",
+      "target": "ten-tensao"
+    },
+    {
+      "kind": "text",
+      "id": "ten-desafio",
+      "x": 32,
+      "y": 2406,
+      "w": 575,
+      "label": "",
+      "text": "Exercício: dobre a área, mantendo a força. Previsão: 20 MPa, metade do valor inicial.",
+      "style": "body"
+    }
+  ],
+  "print": {
+    "paper": "A4",
+    "orientation": "portrait",
+    "breaks": [
+      {
+        "id": "grandezas-p0",
+        "name": "Índice",
+        "startY": 0
+      },
+      {
+        "id": "grandezas-p1",
+        "name": "Somar comprimentos",
+        "startY": 930
+      },
+      {
+        "id": "grandezas-p2",
+        "name": "Converter uma tensão",
+        "startY": 1860
+      }
+    ]
+  }
+}

@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   ArrowUpRight,
+  CircleHelp,
   GripVertical,
   MoveHorizontal,
   Sigma,
@@ -80,6 +81,7 @@ export interface RegionProps {
   onMark?: (p: Point) => void;
   onInsert?: (p: Point, source?: string) => void;
   onJump?: (id: string) => void;
+  onErrorHelp?: (id: string, message: string) => void;
   onFollowLink?: LinkAction;
   navigationStatus?: LinkStatusFor;
 }
@@ -221,6 +223,7 @@ export function RegionLayer({
   onMark,
   onInsert,
   onJump,
+  onErrorHelp,
   onFollowLink,
   navigationStatus,
   symbolDocument,
@@ -868,6 +871,12 @@ export function RegionLayer({
                   <div className="formula-error">
                     <TriangleAlert size={13} />
                     {r.error}
+                    {onErrorHelp && !active && (
+                      <button type="button" aria-label="Ajuda sobre este erro" title="Ajuda sobre este erro (F1)"
+                        onClick={(event) => { event.stopPropagation(); onErrorHelp(b.id, r.error!); }}>
+                        <CircleHelp size={15} aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 )}
                 {attachments && attachments.length > 0 && (
