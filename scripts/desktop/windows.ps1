@@ -53,11 +53,11 @@ function Get-UserPackage($expected) {
 }
 
 function Test-Window($package, $phase, $document) {
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9336"
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--force-renderer-accessibility"
     $env:WEBVIEW2_USER_DATA_FOLDER = $profile
     $process = Start-Process -FilePath $package.Binary -PassThru
     try {
-        node "$PSScriptRoot/windows-webview.mjs" $phase $package.Version $process.Id $document $Evidence | Out-Host
+        powershell.exe -NoProfile -STA -File "$PSScriptRoot/windows-window.ps1" -Phase $phase -Version $package.Version -AppProcessId $process.Id -DocumentPath $document -Evidence $Evidence | Out-Host
         $process.Refresh()
         $report.stages[$phase] = @{
             automationExit = $LASTEXITCODE
