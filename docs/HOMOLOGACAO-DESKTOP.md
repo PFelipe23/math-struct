@@ -91,3 +91,20 @@ Windows Server 2025 Datacenter x64, build 26100, WebView2 157.0.4341.60, em cont
 A tentativa de acessar a janela por DevTools do WebView2 recebeu conexão recusada. Para verificar a preservação na atualização e na desinstalação, o ensaio usou uma cópia do exemplo. O SHA-256 de `Viga · ensaio.mathstruct` foi `886dbbff8010435eea60037081fc64ab403be5b5eeb0187196884fe1b1751030` antes da atualização e após desinstalar. O artefato `MathStruct-windows-qualification` da execução registra as etapas concluídas e a falha da automação. [Artefatos da execução](https://github.com/PFelipe23/math-struct/actions/runs/46761901314#artifacts)
 
 A rodada seguinte, pela interface de acessibilidade, registrou o diálogo nativo de salvamento da 0.1.0 e a revisão local importada na 0.2.0. As capturas constam no artefato de homologação. [Rodada Windows UI Automation](https://github.com/PFelipe23/math-struct/actions/runs/46763192245#artifacts)
+
+### Reteste após sincronizar com o repositório original
+
+A revisão `f265e2b212eb2a28108b629baadcc40278e93d36` gerou novamente o par de artefatos 0.2.0. [Execução e manifestos](https://github.com/PFelipe23/math-struct/actions/runs/46764217142)
+
+| Pacote | Tamanho em bytes | SHA-256 |
+|---|---:|---|
+| AppImage | 82.766.328 | `310c65dfa43ea31e52debe3924d852b9e9a1105f448c03078632d553eec2e682` |
+| NSIS | 3.638.023 | `e1a450378670bce3d1c86bee6c185768c9ca077b53bd36a7c49dbd60187e8c36` |
+
+No Linux, o pacote posterior à sincronização reabriu a viga em um perfil novo e voltou a produzir duas páginas A4 no diálogo nativo. Os 96 kN·m saíram na primeira página e a curva na segunda. SHA-256 do PDF `cd5cdbc18e9f7b9a63a6d7496a472048bf8956bedd5cbd57e759938806da9f43`.
+
+No Windows, a 0.1.0 salvou `Memórias de cálculo\Viga · ensaio.mathstruct` pelo diálogo nativo. A 0.2.0 reabriu essa memória com as regras de saída ativas. A remoção preservou o hash do arquivo salvo `092a4b1ac8d47159421ebd0198f37cf441188adc36ee7e35d72677b4a9addef5`. O teste que tentou usar o campo de edição do inspetor interrompeu a edição nessa resolução de tela. A automação passou a abrir a entrada linear direto na folha.
+
+### Etapas Windows pendentes
+
+A última rodada chegou à região da equação e parou ao localizar o controle `Entrada linear` na interface de acessibilidade. A edição e o salvamento na 0.2.0, a recuperação após fechamento abrupto, o gráfico distante e a geração do PDF nativo ainda precisam ser conferidos na sessão gráfica do Windows. O roteiro acima descreve os passos e os resultados esperados. [Última execução do Windows](https://github.com/PFelipe23/math-struct/actions/runs/46765218146)

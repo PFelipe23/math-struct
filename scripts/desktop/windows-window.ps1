@@ -94,6 +94,21 @@ function Get-SavedFormula {
     ($regions | Where-Object { $_.id -eq "span" } | Select-Object -First 1).source
 }
 
+function Find-FormulaField {
+    $window = MainWindow
+    if (-not $window) { return }
+    $filter = [System.Windows.Automation.PropertyCondition]::new(
+        $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit
+    )
+    foreach ($field in $window.FindAll($descendants, $filter)) {
+        $pattern = $null
+        if ($field.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref] $pattern) -and
+            $pattern.Current.Value -eq "L := 6 m") {
+            return $field
+        }
+    }
+}
+
 function Save-WindowCapture($suffix) {
     $window = MainWindow
     if (-not $window) { return }
@@ -131,14 +146,12 @@ try {
         Press-Button "Vão livre"
         $equation = Wait-Ui { Find-Named "Vão livre" ([System.Windows.Automation.ControlType]::Group) } "a região Vão livre"
         $equation.SetFocus()
-        Send-Keys '{ENTER}'
-        Press-Button "Entrada linear"
-        $field = Wait-Ui { Find-Named "Entrada linear" ([System.Windows.Automation.ControlType]::Edit) } "a entrada linear"
+        $field = Wait-Ui { Find-FormulaField } "o campo com a fórmula L := 6 m"
         $field.SetFocus()
         Set-Clipboard -Value "L := 8 m"
         Send-Keys '^a'
         Send-Keys '^v'
-        Send-Keys '{ENTER}'
+        Send-Keys '{TAB}'
         Press-Button "Salvar"
         $null = Wait-Ui { (Get-SavedFormula) -eq "L := 8 m" } "a expressão editada offline"
     }

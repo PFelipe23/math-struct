@@ -9,10 +9,15 @@ on:
         description: Exercitar os instaladores Windows em uma conta descartável da CI
         type: boolean
         default: false
+      desktop_artifact_run:
+        description: Repetir o ensaio Windows com o NSIS de uma execução anterior
+        type: string
+        default: ""
 permissions:
   contents: read
 jobs:
   web:
+    if: github.event_name != 'workflow_dispatch' || inputs.desktop_artifact_run == ''
     name: Folha, benchmarks e navegador
     runs-on: ubuntu-24.04
     steps:
@@ -40,6 +45,7 @@ jobs:
           name: MathStruct-web
           path: dist/
   desktop:
+    if: github.event_name != 'workflow_dispatch' || inputs.desktop_artifact_run == ''
     name: Desktop ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -101,6 +107,7 @@ jobs:
           if-no-files-found: error
       - name: Exercitar instalação offline, atualização e desinstalação no Windows
         if: runner.os == 'Windows' && inputs.desktop_qualification
+        timeout-minutes: 5
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,6 +120,43 @@ jobs:
           ./scripts/desktop/windows.ps1 -Candidate $installer -Previous $prior -ExpectedVersion $manifest.version -Evidence desktop-windows
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows' && inputs.desktop_qualification
+        with:
+          name: MathStruct-windows-qualification
+          path: desktop-windows/
+          if-no-files-found: error
+  desktop-retest:
+    name: Reensaiar NSIS
+    if: inputs.desktop_artifact_run != ''
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.desktop_artifact_run }}
+          pattern: MathStruct-nsis*
+          path: desktop-package
+      - name: Conferir e executar o NSIS da revisão registrada
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $manifest = Get-Content desktop-package/MathStruct-nsis-manifest/package-manifest.json -Raw | ConvertFrom-Json
+          $installer = @(Get-ChildItem desktop-package/MathStruct-nsis -File -Recurse -Filter "*.exe")
+          if ($installer.Count -ne 1 -or $installer[0].Name -ne $manifest.file -or
+              (Get-FileHash $installer[0].FullName -Algorithm SHA256).Hash -ne $manifest.sha256) {
+            throw "O pacote não corresponde ao manifesto."
+          }
+          $prior = Join-Path $env:RUNNER_TEMP "mathstruct-0.1.0-windows-x86_64.exe"
+          gh release download mathstruct-v0.1.0 --repo ricardocorsini/openstruct-catalog --pattern mathstruct-0.1.0-windows-x86_64.exe --output $prior
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao obter a versão anterior." }
+          ./scripts/desktop/windows.ps1 -Candidate $installer[0].FullName -Previous $prior -ExpectedVersion $manifest.version -PackageRevision $manifest.revision -Evidence desktop-windows
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: MathStruct-windows-qualification
           path: desktop-windows/

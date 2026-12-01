@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string] $Candidate,
     [Parameter(Mandatory)][string] $Previous,
     [Parameter(Mandatory)][string] $ExpectedVersion,
-    [Parameter(Mandatory)][string] $Evidence
+    [Parameter(Mandatory)][string] $Evidence,
+    [string] $PackageRevision
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,8 +15,10 @@ $uninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
 $firewallGroup = "MathStruct MS-29 " + [guid]::NewGuid()
 $profile = Join-Path ([IO.Path]::GetTempPath()) $firewallGroup
 $system = Get-CimInstance Win32_OperatingSystem
+$revision = (git rev-parse HEAD)
 $report = [ordered]@{
-    revision = $(git rev-parse HEAD)
+    revision = if ($PackageRevision) { $PackageRevision } else { $revision }
+    harnessRevision = $revision
     system = $system.Caption
     build = $system.BuildNumber
     architecture = $system.OSArchitecture
