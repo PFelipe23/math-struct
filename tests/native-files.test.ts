@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
-import { openNative, saveDocument } from "../src/core/files";
+import { openNative, openNativeLink, openNativeWebLink, saveDocument } from "../src/core/files";
 import { deserialize } from "../src/core/file";
 
 const native = vi.hoisted(() => ({
@@ -55,4 +55,43 @@ it("o desktop só grava a migração no caminho escolhido ao salvar explicitamen
     expect(JSON.parse(args.data).version).toBe(2);
     expect(deserialize(args.data)).toEqual(opened!.doc);
   }
+});
+
+it("o desktop resolve o destino relativo pelo caminho atual e lê apenas o arquivo autorizado", async () => {
+  const original = readFileSync(new URL("./fixtures/v1-duas-paginas.mathstruct", import.meta.url), "utf8");
+  const source = "/pasta-movida/entrada.mathstruct";
+  const target = "/pasta-movida/anexos/alvo.mathstruct";
+  native.open.mockReset();
+  native.stat.mockReset();
+  native.readTextFile.mockReset().mockResolvedValue(original);
+  native.stat.mockRejectedValueOnce("forbidden path: " + target).mockResolvedValueOnce({ isFile: true, size: Buffer.byteLength(original) });
+  native.open.mockResolvedValueOnce(target);
+  expect((await openNativeLink(source, "anexos/alvo.mathstruct"))?.path).toBe(target);
+  expect(native.open).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: target, multiple: false }));
+  expect(native.readTextFile).toHaveBeenCalledExactlyOnceWith(target);
+
+  native.readTextFile.mockClear();
+  native.stat.mockRejectedValueOnce("forbidden path: " + target).mockResolvedValueOnce({ isFile: true, size: Buffer.byteLength(original) });
+  native.open.mockResolvedValueOnce("/pasta-movida/anexos/renomeado.mathstruct");
+  await expect(openNativeLink(source, "anexos/alvo.mathstruct")).rejects.toThrow(/Reparar vínculo/);
+  expect(native.readTextFile).not.toHaveBeenCalled();
+
+  native.open.mockClear();
+  native.stat.mockResolvedValueOnce({ isFile: true, size: Buffer.byteLength(original) });
+  expect((await openNativeLink(source, "anexos/alvo.mathstruct"))?.path).toBe(target);
+  expect(native.open).not.toHaveBeenCalled();
+  native.readTextFile.mockClear();
+  native.stat.mockRejectedValueOnce("No such file or directory");
+  await expect(openNativeLink(source, "anexos/alvo.mathstruct")).rejects.toThrow(/localizar/);
+  expect(native.readTextFile).not.toHaveBeenCalled();
+});
+
+it("o desktop encaminha ao abridor externo apenas endereços HTTP ou HTTPS", async () => {
+  native.invoke.mockClear().mockResolvedValue(undefined);
+  await expect(openNativeWebLink("file:///documentos/ensaio.mathstruct")).rejects.toThrow(/http/);
+  expect(native.invoke).not.toHaveBeenCalled();
+  await openNativeWebLink("https://example.test/cálculo");
+  expect(native.invoke).toHaveBeenCalledExactlyOnceWith("open_web_link", {
+    address: "https://example.test/c%C3%A1lculo",
+  });
 });

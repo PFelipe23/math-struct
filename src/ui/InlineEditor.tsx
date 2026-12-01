@@ -7,8 +7,9 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Check, X } from "lucide-react";
+import { Check, Link, X } from "lucide-react";
 import { LINE_BREAK, noteText, type Block, type Note } from "../core/model";
+import { validInlineText } from "../core/navigation";
 
 export type EditField = "source" | "text" | "label";
 export interface EditTarget {
@@ -201,12 +202,14 @@ export interface ActiveEditor extends EditorActions {
   target: EditTarget;
   values: EditorDraft;
   onDraft: (values: EditorDraft) => void;
+  onLinkText?: (regionId: string, text?: string) => void;
 }
 export function TextEditor({
   target,
   block,
   values,
   onDraft,
+  onLinkText,
   ...actions
 }: ActiveEditor & { block: Block }) {
   const note =
@@ -219,6 +222,12 @@ export function TextEditor({
     onDraft(note ? { text, style } : { label: text });
   }
   const field = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  function linkSelection() {
+    const input = field.current;
+    const text = input?.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0).trim();
+    if (text && validInlineText(text)) onLinkText?.(block.id, text);
+    else onLinkText?.(block.id);
+  }
   useLayoutEffect(() => {
     const input = field.current;
     if (!input) return;
@@ -233,9 +242,14 @@ export function TextEditor({
       name={note ? "Editor de texto" : "Editor de rótulo"}
       multiline={!!note}
       read={() => (note ? { text: value, style } : { label: value })}
+      onEditorKeyDown={(e) => {
+        if (!note || !onLinkText || !(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "k") return false;
+        linkSelection();
+        return true;
+      }}
       tools={
         note && (
-          <select
+          <><select
             aria-label="Estilo do texto na folha"
             value={style}
             onChange={(e) => {
@@ -246,6 +260,9 @@ export function TextEditor({
             <option value="body">Texto</option>
             <option value="heading">Título de seção</option>
           </select>
+          {onLinkText && <button type="button" onClick={linkSelection} title="Vincular trecho (Ctrl/⌘+K)">
+            <Link size={14} aria-hidden="true" /> Vincular trecho
+          </button>}</>
         )
       }
     >

@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   Activity,
+  ArrowLeft,
   BookOpen,
   CheckCircle2,
   CopyPlus,
@@ -53,7 +54,14 @@ import {
   MAX_FILE_BYTES,
   validImage,
 } from "../core/file";
-import { isTauri, openNative, saveDocument } from "../core/files";
+import {
+  browserFolderFiles, chooseNativeWorksheet, isTauri, openNative, openNativeLink, openNativeWebLink,
+  readBrowserWorksheet, saveDocument,
+} from "../core/files";
+import {
+  anchorName, browserLinkMember, MAX_LINKS_PER_REGION, nativeLinkPath, relativeNativeLink,
+  webDestination, type NavigationDestination, type NavigationLink,
+} from "../core/navigation";
 import {
   arrangePages,
   insertPrintBreak,
@@ -121,11 +129,31 @@ import {
   writeRegions,
 } from "./regionClipboard";
 import { DraftRecovery } from "./DraftRecovery";
-import { useDocument } from "./useDocument";
+import { useDocument, type History } from "./useDocument";
+import { LinkEditor, NavigationDialog, type LinkStatus } from "./NavigationLinks";
 import { verificationSides } from "../core/verification";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
 type Modal = "help" | "templates" | "model" | "replace" | "units" | null;
+type BrowserLocation = { folder: ReturnType<typeof browserFolderFiles>; member: string };
+type LinkPoint = { regionId: string; linkId: string };
+type DocumentReturn = {
+  history: History;
+  saved: Worksheet;
+  path: string | null;
+  name: string | null;
+  browser: BrowserLocation | null;
+  view: ModelView;
+  zoom: number;
+  freeZoom: number;
+};
+type TrailEntry = LinkPoint & { document?: DocumentReturn };
+type LeavingLink = LinkPoint & {
+  destination: Exclude<NavigationDestination, { kind: "anchor" }>;
+  busy?: boolean;
+  error?: string;
+};
+type NavigationEditorState = { regionId: string; linkId?: string; initialText?: string; opener?: HTMLElement };
 const modalTitles = {
   help: "Atalhos e ajuda",
   templates: "Novo a partir de modelo",
@@ -222,6 +250,14 @@ export function App() {
     [available, setAvailable] = useState(880),
     [notice, setNotice] = useState("");
   const [openedName, setOpenedName] = useState<string | null>(null);
+  const [browserLocation, setBrowserLocation] = useState<BrowserLocation | null>(null);
+  const [trail, setTrail] = useState<TrailEntry[]>([]);
+  const [leavingLink, setLeavingLink] = useState<LeavingLink | null>(null);
+  const [navigationEditor, setNavigationEditor] = useState<NavigationEditorState | null>(null);
+  const [linkFailures, setLinkFailures] = useState<Record<string, { path: string; reason: string }>>({});
+  const linkRequest = useRef(0);
+  const linkedFileInput = useRef<HTMLInputElement>(null);
+  const linkedFolderInput = useRef<HTMLInputElement>(null);
   const reportFileName = openedName ?? fileName(doc.title);
   const logoRequest = useRef(0);
   const [layoutOpen, setLayoutOpen] = useState(false);
@@ -234,6 +270,7 @@ export function App() {
   const measurement = useRef<HTMLDivElement>(null);
   const layoutBusy = useRef(false);
   const currentDoc = useRef(doc);
+  const preparedView = useRef<Worksheet | null>(null);
   function applyModelView(view: ModelView) {
     setViewMode(view.mode);
     setGrid(view.grid);
@@ -241,7 +278,8 @@ export function App() {
   }
   useLayoutEffect(() => {
     // Restoring a local draft can replace the memory without going through reset().
-    if (doc.modelInfo) applyModelView(doc.modelInfo.view);
+    if (preparedView.current !== doc && doc.modelInfo) applyModelView(doc.modelInfo.view);
+    preparedView.current = null;
   }, [doc.documentId]);
   const [spacePreview, setSpacePreview] = useState<{
     doc: Worksheet;
@@ -262,6 +300,8 @@ export function App() {
   const page = pages.find((p) => p.id === pageId) ?? pages[0],
     pageIndex = pages.indexOf(page);
   const blocks = doc.blocks;
+  const anchorBlocks = useMemo(() => ordered(blocks).filter((block) => block.anchor), [blocks]);
+  const anchorsById = useMemo(() => new Map(anchorBlocks.map((block) => [block.id, block])), [anchorBlocks]);
   const viewBlocks = free ? blocks : page.blocks;
   const liveSelection = selectionIds.filter((id) =>
     blocks.some((b) => b.id === id),
@@ -517,7 +557,7 @@ export function App() {
       setNotice(problem(e));
     }
   }
-  function focusRegion(id: string) {
+  function focusRegion(id: string, linkId?: string) {
     const origin = session.current, token = ++focusRequest.current;
     requestAnimationFrame(() => {
       if (origin !== session.current || token !== focusRequest.current) return;
@@ -532,7 +572,8 @@ export function App() {
           return;
         }
         if (!canvas.current) target.scrollIntoView({ block: "nearest", inline: "nearest" });
-        target.focus({ preventScroll: true });
+        const link = linkId ? target.querySelector<HTMLElement>('[data-navigation-link="' + CSS.escape(linkId) + '"]') : null;
+        (link ?? target).focus({ preventScroll: true });
       }
       // The free canvas may need a render to mount the newly visible region.
       requestAnimationFrame(() => place());
@@ -543,7 +584,7 @@ export function App() {
       document.querySelector<HTMLElement>(".free-stage, .paged-stage")?.focus({ preventScroll: true });
     });
   }
-  function jump(id: string, revealInFreeView = false) {
+  function jump(id: string, revealInFreeView = false, linkId?: string) {
     const current = currentDoc.current;
     const b = current.blocks.find((b) => b.id === id);
     if (!b) return;
@@ -554,30 +595,45 @@ export function App() {
     if (!free && (b.scratch || revealInFreeView || (targetPage &&
         (b.x >= targetPage.geometry.bodyWidth || b.y - targetPage.startY >= targetPage.contentHeight))))
       setViewMode("free");
-    focusRegion(id);
+    focusRegion(id, linkId);
   }
   function reset(
     next: Worksheet,
     location: string | null = null,
-    options: { name?: string; recovered?: boolean } = {},
+    options: {
+      name?: string;
+      recovered?: boolean;
+      browser?: BrowserLocation | null;
+      keepTrail?: boolean;
+      restore?: DocumentReturn;
+    } = {},
   ) {
+    preparedView.current = next;
     setOpenedName(options.name ?? location?.split(/[\\/]/).pop() ?? null);
     cancelPendingInspector();
     session.current++;
+    linkRequest.current++;
+    setLeavingLink(null);
+    setNavigationEditor(null);
+    setLinkFailures({});
+    setBrowserLocation(options.browser ?? null);
+    if (!options.keepTrail) setTrail([]);
     printOrigin.current = null;
     deletion.current = null;
-    if (next.modelInfo) applyModelView(next.modelInfo.view);
+    if (options.restore) applyModelView(options.restore.view);
+    else if (next.modelInfo) applyModelView(next.modelInfo.view);
     else setViewMode("free");
     freeCamera.current = null;
     setPrintOpen(false);
     setOutputOpen(false);
     setTableEditorId("");
-    setFreeZoom(1);
+    setFreeZoom(options.restore?.freeZoom ?? 1);
+    if (options.restore) setZoom(options.restore.zoom);
     setHand(false);
     setGuides([]);
     setSpacePreview(null);
-    dispatch({ type: "reset", doc: next });
-    saved.current = options.recovered ? { ...next } : next;
+    dispatch({ type: "reset", doc: next, restore: options.restore?.history });
+    saved.current = options.restore?.saved ?? (options.recovered ? { ...next } : next);
     drafts.setRecoveryOpen(false);
     path.current = location;
     setPageId(next.print.breaks[0].id);
@@ -594,6 +650,225 @@ export function App() {
       pending.current = action;
       setModal("replace");
     } else action();
+  }
+  function linkKey(regionId: string, linkId: string) {
+    return JSON.stringify([regionId, linkId]);
+  }
+  function navigationStatus(region: Block, link: NavigationLink): LinkStatus {
+    const destination = link.destination;
+    if (destination.kind === "anchor") {
+      const target = anchorsById.get(destination.regionId)?.anchor;
+      return target ? { target: "Âncora · " + target } : {
+        target: "Âncora · " + (destination.hint || "sem destino"),
+        broken: "A âncora não existe mais nesta memória.",
+      };
+    }
+    if (destination.kind === "web") return { target: destination.url };
+    const target = destination.path;
+    const remembered = linkFailures[linkKey(region.id, link.id)];
+    if (remembered?.path === target) return { target, broken: remembered.reason };
+    if (browserLocation) {
+      try {
+        if (!browserLocation.folder.members.has(browserLinkMember(browserLocation.member, target)))
+          return { target, broken: "Arquivo não encontrado na pasta selecionada." };
+      } catch (e) { return { target, broken: problem(e) }; }
+    }
+    return { target };
+  }
+  function changeAnchor(regionId: string, value: string) {
+    const name = anchorName(value);
+    const before = currentDoc.current.blocks.find((b) => b.id === regionId)?.anchor;
+    if (name === (before ?? "")) return;
+    if (name && currentDoc.current.blocks.some((b) => b.id !== regionId && b.anchor === name))
+      throw new Error("Já existe uma âncora com esse nome nesta memória.");
+    edit((d) => ({
+      ...d,
+      blocks: d.blocks.map((block) => {
+        const changed = block.id === regionId ? { ...block, anchor: name || undefined } : block;
+        const hint = name || before;
+        if (!hint || !changed.links?.some((link) => link.destination.kind === "anchor" &&
+            link.destination.regionId === regionId)) return changed;
+        return {
+          ...changed,
+          links: changed.links.map((link) => link.destination.kind === "anchor" &&
+              link.destination.regionId === regionId
+            ? { ...link, destination: { ...link.destination, hint } } : link),
+        };
+      }),
+    }));
+  }
+  function startLinkEditor(regionId: string, linkId?: string, initialText?: string) {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    if (!commitEditor()) return;
+    const block = currentDoc.current.blocks.find((b) => b.id === regionId);
+    if (!block) return;
+    if (!linkId && (block.links?.length ?? 0) >= MAX_LINKS_PER_REGION) {
+      setNotice("Esta região já atingiu o limite de vínculos de navegação.");
+      return;
+    }
+    setNavigationEditor({ regionId, linkId, initialText, opener });
+  }
+  function closeLinkEditor(savedLink?: string) {
+    const editor = navigationEditor;
+    setNavigationEditor(null);
+    if (!editor) return;
+    if (savedLink) { focusRegion(editor.regionId, savedLink); return; }
+    const current = session.current;
+    requestAnimationFrame(() => {
+      if (current !== session.current) return;
+      if (editor.opener?.isConnected && editor.opener !== document.body)
+        editor.opener.focus({ preventScroll: true });
+      if (document.activeElement !== editor.opener || editor.opener === document.body)
+        focusRegion(editor.regionId, editor.linkId);
+    });
+  }
+  function saveNavigationLink(link: NavigationLink) {
+    if (!navigationEditor) return;
+    const { regionId } = navigationEditor;
+    const block = currentDoc.current.blocks.find((b) => b.id === regionId);
+    if (!block) return;
+    const links = block.links ?? [];
+    updateId(regionId, { links: links.some((item) => item.id === link.id)
+      ? links.map((item) => item.id === link.id ? link : item) : [...links, link] });
+    clearLinkFailure(regionId, link.id);
+    closeLinkEditor(link.id);
+  }
+  function clearLinkFailure(regionId: string, linkId: string) {
+    setLinkFailures((failures) => {
+      const key = linkKey(regionId, linkId);
+      if (!failures[key]) return failures;
+      const next = { ...failures };
+      delete next[key];
+      return next;
+    });
+  }
+  function followNavigationLink(regionId: string, linkId: string) {
+    if (!commitEditor()) return;
+    const current = currentDoc.current;
+    const region = current.blocks.find((b) => b.id === regionId);
+    const destination = region?.links?.find((link) => link.id === linkId)?.destination;
+    if (!destination) return;
+    if (destination.kind === "anchor") {
+      if (!current.blocks.some((b) => b.id === destination.regionId && b.anchor)) {
+        startLinkEditor(regionId, linkId);
+        return;
+      }
+      setTrail((prior) => [...prior, { regionId, linkId }]);
+      jump(destination.regionId);
+    } else setLeavingLink({ regionId, linkId, destination });
+  }
+  function closeLeavingLink(restore = true) {
+    linkRequest.current++;
+    const origin = leavingLink;
+    setLeavingLink(null);
+    if (origin && restore) focusRegion(origin.regionId, origin.linkId);
+  }
+  async function confirmNativeWebLink() {
+    const visit = leavingLink;
+    if (!visit || visit.destination.kind !== "web" || visit.busy) return;
+    const request = ++linkRequest.current;
+    setLeavingLink({ ...visit, busy: true, error: undefined });
+    try {
+      await openNativeWebLink(visit.destination.url);
+      if (request === linkRequest.current) closeLeavingLink();
+    } catch (e) {
+      if (request === linkRequest.current) setLeavingLink({ ...visit, error: problem(e) });
+    }
+  }
+  function goBackByLink() {
+    const entry = trail.at(-1);
+    if (!entry || !commitEditor()) return;
+    const back = () => {
+      setTrail((prior) => prior.slice(0, -1));
+      if (entry.document) {
+        const origin = entry.document;
+        const savedDoc = origin.history.doc;
+        const block = savedDoc.blocks.find((b) => b.id === entry.regionId);
+        reset(savedDoc, origin.path, {
+          name: origin.name ?? undefined, browser: origin.browser, restore: origin, keepTrail: true,
+        });
+        if (block) {
+          const index = pageIndexAt(savedDoc.print.breaks, block.y);
+          const targetPage = projectPages(savedDoc, origin.name ?? undefined)[index];
+          if (block.scratch || block.x >= targetPage.geometry.bodyWidth ||
+              block.y - targetPage.startY >= targetPage.contentHeight) setViewMode("free");
+          setPageId(savedDoc.print.breaks[index].id);
+          setSelection(block.id);
+          focusRegion(block.id, entry.linkId);
+        } else focusSheet();
+      } else if (currentDoc.current.blocks.some((b) => b.id === entry.regionId)) {
+        jump(entry.regionId, false, entry.linkId);
+      } else {
+        setSelection("");
+        focusSheet();
+      }
+    };
+    if (entry.document) replace(back);
+    else back();
+  }
+  function useLinkedFolder(files: FileList | null) {
+    if (!leavingLink || !files?.length) return;
+    try {
+      const folder = browserFolderFiles(files);
+      const prior = browserLocation?.member;
+      const candidates = [...folder.members.keys()].filter((member) => member.split("/").at(-1) === openedName);
+      const member = prior && folder.members.has(prior) ? prior :
+        candidates.length === 1 ? candidates[0] : undefined;
+      if (!member) throw new Error("Selecione a pasta que contém a memória de origem. Se houver nomes repetidos, escolha uma pasta mais específica.");
+      setBrowserLocation({ folder, member });
+      clearLinkFailure(leavingLink.regionId, leavingLink.linkId);
+      setLeavingLink({ ...leavingLink, error: undefined });
+    } catch (e) {
+      setLeavingLink({ ...leavingLink, error: problem(e) });
+    }
+  }
+  async function openLinkedWorksheet(selectedFile?: File) {
+    const visit = leavingLink;
+    if (!visit || visit.destination.kind !== "file" || visit.busy) return;
+    const relative = visit.destination.path;
+    if (!isTauri() && !selectedFile && !browserLocation) {
+      linkedFileInput.current?.click();
+      return;
+    }
+    const request = ++linkRequest.current;
+    const origin = session.current;
+    const active = () => request === linkRequest.current && origin === session.current;
+    setLeavingLink({ ...visit, error: undefined, busy: true });
+    try {
+      let target: { doc: Worksheet; path: string | null; name?: string; browser?: BrowserLocation };
+      if (isTauri()) {
+        if (!path.current) throw new Error("Abra ou salve a memória antes de seguir um vínculo para arquivo.");
+        const result = await openNativeLink(path.current, relative);
+        if (!result) return;
+        target = result;
+      } else if (selectedFile) {
+        if (selectedFile.name !== relative.split("/").at(-1))
+          throw new Error("O arquivo selecionado não corresponde ao destino. Use Reparar vínculo para escolher outro.");
+        target = { doc: await readBrowserWorksheet(selectedFile), path: null, name: selectedFile.name };
+      } else {
+        const folder = browserLocation!.folder;
+        const member = browserLinkMember(browserLocation!.member, relative);
+        const file = folder.members.get(member);
+        if (!file) throw new Error("Arquivo não encontrado na pasta selecionada.");
+        target = { doc: await readBrowserWorksheet(file), path: null, name: file.name, browser: { folder, member } };
+      }
+      if (!active()) return;
+      const snapshot: DocumentReturn = {
+        history, saved: saved.current, path: path.current, name: openedName, browser: browserLocation,
+        view: { mode: viewMode, grid, outlines }, zoom, freeZoom,
+      };
+      setTrail((prior) => [...prior, { regionId: visit.regionId, linkId: visit.linkId, document: snapshot }]);
+      reset(target.doc, target.path, { name: target.name, browser: target.browser, keepTrail: true });
+      focusSheet();
+    } catch (e) {
+      if (active()) {
+        const reason = problem(e);
+        setLinkFailures((failures) => ({ ...failures, [linkKey(visit.regionId, visit.linkId)]: { path: relative, reason } }));
+        setLeavingLink({ ...visit, busy: false, error: reason });
+      }
+    } finally {
+      if (active()) setLeavingLink((value) => value && { ...value, busy: false });
+    }
   }
   function applyPageLayout(change: (d: Worksheet) => Worksheet) {
     const valid = (d: Worksheet) =>
@@ -1053,6 +1328,7 @@ export function App() {
         k = e.key.toLowerCase();
       const writing = isEditorEvent(e);
       if (e.defaultPrevented || e.isComposing) return;
+      if (navigationEditor || leavingLink) return;
       if (tableEditor && !(control && k === "s")) return;
       if (k === "escape") {
         if (editor) {
@@ -1102,6 +1378,16 @@ export function App() {
         return;
       }
       if (editor || writing) return;
+      if (trail.length && e.altKey && !control && !e.shiftKey && e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (!e.repeat) goBackByLink();
+        return;
+      }
+      if (selected && control && !e.altKey && !e.shiftKey && k === "k") {
+        e.preventDefault();
+        if (!e.repeat) startLinkEditor(selected.id);
+        return;
+      }
       if (e.altKey && !control && !e.shiftKey && (k === "pageup" || k === "pagedown")) {
         e.preventDefault();
         const rows = ordered(blocks);
@@ -1318,6 +1604,8 @@ export function App() {
       if (!liveSelection.includes(id)) choose(id, false);
     },
     onEdit: openEditor,
+    onFollowLink: followNavigationLink,
+    navigationStatus,
     editing: editSession
       ? {
           ...editSession,
@@ -1325,6 +1613,7 @@ export function App() {
             setEditSession((current) => current && { ...current, values }),
           editorRef,
           onApply: finishEditor,
+          onLinkText: (regionId, text) => startLinkEditor(regionId, undefined, text),
           onNext: (linear) => {
             if (!selected) return;
             const id = add("equation", null, {}, selected);
@@ -1345,6 +1634,11 @@ export function App() {
       if (id) setEditor({ id, field: "source" });
     },
   };
+  const navigationBlock = navigationEditor && blocks.find((b) => b.id === navigationEditor.regionId);
+  const editingLink = navigationBlock?.links?.find((link) => link.id === navigationEditor?.linkId);
+  const leavingRegion = leavingLink && blocks.find((b) => b.id === leavingLink.regionId);
+  const leavingDefinition = leavingRegion && leavingRegion.links?.find((link) => link.id === leavingLink?.linkId);
+  const leavingStatus = leavingRegion && leavingDefinition ? navigationStatus(leavingRegion, leavingDefinition) : null;
   return (
     <div
       className="app"
@@ -1468,6 +1762,8 @@ export function App() {
           >
             <CopyPlus size={16} />
           </button>
+          {trail.length > 0 && <button aria-label="Voltar pelo vínculo" title="Voltar pelo vínculo (Alt+←)"
+            onClick={goBackByLink}><ArrowLeft size={17} /></button>}
         </div>
         <i className="rule" />
         {instruments.map(({ kind, name, Icon }) => (
@@ -1979,6 +2275,15 @@ export function App() {
             onImage={() => selected && pickImage(selected.id)}
             onDelete={() => remove()}
             onJump={jump}
+            navigationStatus={navigationStatus}
+            onAnchor={changeAnchor}
+            onLinkEdit={startLinkEditor}
+            onLinkRemove={(regionId, linkId) => {
+              const links = currentDoc.current.blocks.find((b) => b.id === regionId)?.links?.filter((link) => link.id !== linkId);
+              updateId(regionId, { links: links?.length ? links : undefined });
+              clearLinkFailure(regionId, linkId);
+              focusRegion(regionId);
+            }}
             onDiagnosticJump={(id) => {
               if (commitEditor()) jump(id, true);
             }}
@@ -2037,6 +2342,67 @@ export function App() {
           e.target.value = "";
         }}
       />
+      {navigationBlock && navigationEditor && (
+        <LinkEditor key={navigationBlock.id + ":" + (navigationEditor.linkId ?? "")}
+          block={navigationBlock} link={editingLink} anchors={anchorBlocks} initialText={navigationEditor.initialText}
+          onClose={() => closeLinkEditor()} onSave={saveNavigationLink}
+          onPick={isTauri() ? async () => {
+            const base = path.current;
+            if (!base) throw new Error("Abra ou salve esta memória para escolher um arquivo relativo.");
+            const previous = editingLink?.destination;
+            const picked = await chooseNativeWorksheet(previous?.kind === "file" ? nativeLinkPath(base, previous.path) : base);
+            return picked ? relativeNativeLink(base, picked) : null;
+          } : undefined} />
+      )}
+      {leavingLink && (
+        <NavigationDialog title={leavingLink.destination.kind === "web" ? "Abrir endereço externo?" : "Abrir outra memória?"}
+          onClose={() => closeLeavingLink()}>
+          {leavingLink.destination.kind === "web" ? <>
+            <p className="link-destination">{leavingLink.destination.url}</p>
+            <p>O endereço será aberto fora desta memória. Sua edição permanece aqui.</p>
+            {leavingLink.error && <p className="error" role="alert">{leavingLink.error}</p>}
+            <div className="dialog-actions">
+              <button type="button" onClick={() => closeLeavingLink()}>Cancelar</button>
+              {isTauri() ? <button className="primary" type="button" disabled={leavingLink.busy}
+                onClick={() => void confirmNativeWebLink()}>Abrir endereço</button> :
+              <a className="primary navigation-open-url" href={webDestination(leavingLink.destination.url)}
+                target="_blank" rel="noopener noreferrer"
+                onClick={() => requestAnimationFrame(() => closeLeavingLink())}>Abrir endereço</a>}
+            </div>
+          </> : <>
+            <p className="link-destination">{leavingLink.destination.path}</p>
+            <p>O caminho é relativo à memória atual. Você pode voltar ao vínculo sem perder sua edição de origem.</p>
+            {!isTauri() && <>
+              <p className="hint">{browserLocation
+                ? "Pasta selecionada · " + browserLocation.folder.name
+                : "Selecione a pasta das memórias ou escolha o arquivo de destino manualmente."}</p>
+              <input ref={linkedFolderInput} type="file" multiple
+                {...{ webkitdirectory: "" }} className="hidden" aria-label="Pasta das memórias"
+                onChange={(e) => { useLinkedFolder(e.target.files); e.target.value = ""; }} />
+              <input ref={linkedFileInput} type="file" accept=".mathstruct"
+                className="hidden" aria-label="Arquivo do vínculo"
+                onChange={(e) => { const file = e.target.files?.[0]; if (file) void openLinkedWorksheet(file); e.target.value = ""; }} />
+              <div className="navigation-actions">
+                <button type="button" disabled={leavingLink.busy}
+                  onClick={() => linkedFolderInput.current?.click()}>Selecionar pasta</button>
+                <button type="button" disabled={leavingLink.busy}
+                  onClick={() => linkedFileInput.current?.click()}>Escolher arquivo manualmente</button>
+              </div>
+            </>}
+            {(leavingLink.error || leavingStatus?.broken) && <p className="error" role="alert">
+              {leavingStatus?.broken ? "Vínculo rompido. " : ""}{leavingLink.error ?? leavingStatus?.broken}
+            </p>}
+            <div className="dialog-actions">
+              <button type="button" disabled={leavingLink.busy} onClick={() => {
+                closeLeavingLink(false);
+                startLinkEditor(leavingLink.regionId, leavingLink.linkId);
+              }}>Reparar vínculo</button>
+              <button className="primary" type="button" disabled={leavingLink.busy}
+                onClick={() => void openLinkedWorksheet()}>Abrir memória</button>
+            </div>
+          </>}
+        </NavigationDialog>
+      )}
       <input
         type="file"
         className="hidden"
@@ -2152,6 +2518,8 @@ export function App() {
                     ["Alt + U na região", "Editar a unidade de saída"],
                     ["Alt + I", "Levar o foco ao inspetor ou voltar à folha"],
                     ["Alt + Page Up / Page Down", "Focar a região anterior ou seguinte pela ordem da folha"],
+                    ["Alt + ← na folha", "Voltar ao vínculo que iniciou a navegação"],
+                    ["Ctrl/⌘ + K", "Criar um vínculo de navegação na região ou no trecho selecionado"],
                     ["F1 no editor", "Consultar a ajuda do símbolo e voltar com Esc"],
                     ["Alt + M", "Alternar notação visual e entrada linear"],
                     [":= / = final", "Definir / avaliar"],
@@ -2232,6 +2600,8 @@ export function App() {
             origin={{ x: 0, y: 0 }}
             blocks={measureDoc.blocks}
             results={results}
+            onFollowLink={() => {}}
+            navigationStatus={navigationStatus}
           />
         </div>
       )}

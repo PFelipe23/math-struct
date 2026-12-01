@@ -1,6 +1,7 @@
 import { paperGeometry, type PaperGeometry, type PrintSettings } from "./paper";
 import type { TableColumn } from "./table";
 import type { ModelInfo } from "./modelInfo";
+import { inlineLinks, type NavigationLink } from "./navigation";
 import { expressionOperand, type VerificationOperand, type VerificationOperator } from "./verification";
 export const PAGE_WIDTH = 794;
 export const PAGE_HEIGHT = 1123;
@@ -20,6 +21,8 @@ export interface Point {
 
 interface Base {
   scratch?: boolean;
+  anchor?: string;
+  links?: NavigationLink[];
   id: string;
   x: number;
   y: number;
@@ -193,7 +196,7 @@ export const clamp = (v: number, min: number, max: number) =>
 export function noteText(text: string) {
   return text.replace(/\r\n?/g, "\n");
 }
-export function blockHeight(b: Block) {
+function contentHeight(b: Block) {
   if (b.kind === "plot") return 212;
   if (b.kind === "image") return b.height + (b.label ? 23 : 0);
   if (b.kind === "text") {
@@ -212,6 +215,11 @@ export function blockHeight(b: Block) {
   if (b.kind === "verification") return 155;
   if (b.kind === "table") return 98 + Math.min(b.mode === "input" ? b.rows.length : 4, 4) * 25;
   return b.substitution ? 91 : 69;
+}
+export function blockHeight(b: Block) {
+  const links = b.links?.length ?? 0;
+  const inText = b.kind === "text" && b.links ? inlineLinks(noteText(b.text), b.links).length : 0;
+  return contentHeight(b) + (b.anchor ? 20 : 0) + (links - inText) * 24;
 }
 export function createBlock(kind: BlockKind, x: number, y: number): Block {
   const widths = {

@@ -18,6 +18,7 @@ import {
 import { copyTableCells, remapColumnReferences } from "../core/table";
 import { verificationOperators, type VerificationOperand } from "../core/verification";
 import { fromLatex } from "../core/latex";
+import { copyAnchorName } from "../core/navigation";
 import { groupDelta } from "./selection";
 
 const mime = "application/x-mathstruct-regions+json";
@@ -155,8 +156,25 @@ export function copyRegions(
     if (block.kind === "table")
       for (const column of block.columns)
         columnIds.set(column.id, createTableColumn(0).id);
+  const anchorNames = new Set(doc.blocks.flatMap((b) => b.anchor ? [b.anchor] : []));
+  const copiedAnchors = new Map(ordered(blocks).flatMap((b) =>
+    b.anchor ? [[b.id, copyAnchorName(b.anchor, anchorNames)] as const] : [],
+  ));
   const copies = blocks.map((b): Block => {
-    const base = { id: ids.get(b.id)!, x: b.x + delta.x, y: b.y + delta.y };
+    const base = {
+      id: ids.get(b.id)!, x: b.x + delta.x, y: b.y + delta.y,
+      ...(b.anchor ? { anchor: copiedAnchors.get(b.id)! } : {}),
+      ...(b.links ? {
+        links: b.links.map((link) => {
+          const destination = link.destination;
+          if (destination.kind !== "anchor") return { ...link, id: uid() };
+          const hint = copiedAnchors.get(destination.regionId);
+          const regionId = hint ? ids.get(destination.regionId)! :
+            source.documentId === doc.documentId ? destination.regionId : "";
+          return { ...link, id: uid(), destination: { ...destination, regionId, ...(hint ? { hint } : {}) } };
+        }),
+      } : {}),
+    };
     if (b.kind === "summary" && b.target) {
       const internal = ids.get(b.target);
       if (internal) return { ...b, ...base, target: internal };

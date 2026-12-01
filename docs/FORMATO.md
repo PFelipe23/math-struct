@@ -14,6 +14,7 @@ O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2.
 | `blocks` | Lista única de regiões do documento |
 | `modelInfo` | Ficha opcional da memória derivada de modelo, incluindo autoria, histórico e vista de abertura |
 | `block.id`, `kind`, `label` | Identidade estável, tipo e descrição da região |
+| `block.anchor`, `block.links` | Nome opcional da âncora e lista de vínculos de navegação da região |
 | `block.x`, `block.y`, `block.w` | Coordenadas do canto superior esquerdo e largura em pixels lógicos. A origem `(0, 0)` corresponde ao início da área de conteúdo da primeira folha |
 | `print.paper`, `print.orientation` | `A4`, `A3` ou `Letter` (Carta); `portrait` ou `landscape` |
 | `print.report` | Identificação opcional com obra (`project`), autor, revisão, rodapé, texto de abertura (`firstHeading`), opções `firstDifferent`, `fileName`, `numbering` e imagem incorporada em `logo`. Os campos de texto aceitam até 180 caracteres. |
@@ -27,7 +28,19 @@ O cálculo percorre as regiões por `y` crescente, depois por `x` crescente. Em 
 
 Os parâmetros de uma função recebem seus valores na chamada. Os demais nomes conservam a definição visível na posição da função. Por exemplo, com `a := 2`, `f(x) := a*x` e depois `a := 10`, a expressão `a + f(3)` vale 16. O inspetor permite visitar as duas definições de `a`. Quando uma expressão usa um nome antes da primeira definição, o diagnóstico identifica o símbolo na região do uso e o inspetor permite saltar para a definição posterior.
 
-O vínculo guarda o ID da equação de origem. Se a origem for removida, o vínculo indica a ausência. A precisão exibida é expressa em algarismos significativos.
+A região `summary` guarda o ID da equação de origem e mostra seu valor. Se a origem for removida, ela indica a ausência. A precisão exibida é expressa em algarismos significativos. Esse tipo é independente de `block.links`.
+
+## Âncoras e vínculos de navegação
+
+Qualquer região pode receber `anchor`, um nome com até 100 caracteres. O alvo de um vínculo interno é o `id` opaco da região, não esse nome nem a posição na folha. Cada região pode ter até 12 itens em `links`, cada um com `id` próprio, `label` e `destination`. Uma região de texto também pode usar `inlineText` para referenciar um trecho único de até 140 caracteres.
+
+| `destination.kind` | Campos |
+|---|---|
+| `anchor` | `regionId` da região e `hint` opcional com o último nome conhecido. Um destino ausente é mantido para reparo. |
+| `file` | `path` relativo à pasta da memória que contém o vínculo, com `/` como separador em qualquer plataforma e extensão `.mathstruct`. |
+| `web` | `url` absoluta HTTP ou HTTPS, sem usuário ou senha. |
+
+Duplicar uma seleção com o vínculo e seu alvo gera IDs novos e aponta a cópia para a âncora copiada. Copiar somente o vínculo para outro documento deixa a referência local sem destino para que seja reparada. As rotas e o histórico de retorno não influenciam o cálculo. Versões do editor que não reconhecem esses campos opcionais podem descartá-los ao salvar. [Uso no editor](NAVEGACAO.md)
 
 A **Área livre** exibe as regiões em suas coordenadas contínuas. Rolar, alternar a grade ou mostrar contornos são operações de visualização. Inserir ou mover uma região nessa vista conserva as quebras de impressão. **Limites** sobrepõe a área útil, as margens e as quebras a esse espaço. A vista **Páginas** e o PDF usam a mesma geometria do papel configurado para cada faixa. As regiões além do papel ficam acessíveis na Área livre e pelo navegador de regiões.
 

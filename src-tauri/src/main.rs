@@ -46,18 +46,48 @@ async fn save_csv(app: tauri::AppHandle, path: PathBuf, data: String) -> Result<
     save_scoped(app, path, data, "csv").await
 }
 
+fn checked_web_address(raw: &str) -> Result<url::Url, String> {
+    let invalid = || "Informe um endereço HTTP ou HTTPS sem usuário ou senha.".to_owned();
+    if raw.len() > 2048 || raw.contains('\\') || raw.chars().any(|c| c.is_ascii_control()) {
+        return Err(invalid());
+    }
+    let lowercase = raw.to_ascii_lowercase();
+    if !lowercase.starts_with("http://") && !lowercase.starts_with("https://") {
+        return Err(invalid());
+    }
+    let address = url::Url::parse(raw).map_err(|_| invalid())?;
+    if !matches!(address.scheme(), "http" | "https")
+        || !address.has_host()
+        || !address.username().is_empty()
+        || address.password().is_some()
+        || address.as_str().len() > 2048
+    {
+        return Err(invalid());
+    }
+    Ok(address)
+}
+
+#[tauri::command]
+async fn open_web_link(address: String) -> Result<(), String> {
+    let target = checked_web_address(&address)?;
+    tauri::async_runtime::spawn_blocking(move || open::that_detached(target.as_str()))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("Não foi possível abrir o endereço: {error}"))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![save_worksheet, save_csv])
+        .invoke_handler(tauri::generate_handler![save_worksheet, save_csv, open_web_link])
         .run(tauri::generate_context!())
         .expect("Falha ao iniciar MathStruct");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::replace_file;
+    use super::{checked_web_address, replace_file};
     #[test]
     fn replaces_existing_document_and_cleans_temporary_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -66,5 +96,20 @@ mod tests {
         replace_file(&path, b"segunda").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"segunda");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn only_explicit_http_and_https_addresses_are_opened() {
+        assert!(checked_web_address("https://example.test/ensaio").is_ok());
+        assert!(checked_web_address("http://example.test/ensaio").is_ok());
+        for address in [
+            "file:///tmp/arquivo",
+            "https://usuario:senha@example.test",
+            "javascript:0",
+            "https:\\\\example.test",
+            "https://example.test/linha\nnova",
+        ] {
+            assert!(checked_web_address(address).is_err(), "{address}");
+        }
     }
 }
