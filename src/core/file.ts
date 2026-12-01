@@ -9,6 +9,12 @@ import { MAX_CELL_LENGTH, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, tableColumnIdentifi
 import { formulaSyntax } from "./syntax";
 import { MODEL_LIMITS, validateRevision, type ModelInfo } from "./modelInfo";
 import {
+  COLOR, EMPHASIS, MAX_NAMED_STYLES, MAX_NOTE_LENGTH, MAX_STYLE_NAME,
+  TEXT_ALIGNMENTS, TEXT_FONTS, TEXT_ROLES, insideSurrogate, normalizeText, paragraphsOf,
+  type NamedStyle, type NoteFormat, type ParagraphAppearance, type ParagraphFormat,
+  type RegionDecoration, type TextSpan, type WorksheetStyles,
+} from "./textFormat";
+import {
   anchorName, MAX_ANCHOR_NAME, MAX_LINK_DESTINATION, MAX_LINK_LABEL, MAX_LINKS_PER_REGION,
   validInlineText, webDestination, worksheetLinkPath, type NavigationLink,
 } from "./navigation";
@@ -32,7 +38,7 @@ import {
 
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
 export const REGION_FORMAT = "openstruct.mathstruct.regions";
-export type RegionTransfer = Pick<Worksheet, "documentId" | "blocks">;
+export type RegionTransfer = Pick<Worksheet, "documentId" | "blocks" | "styles">;
 export const validImage = (s: string) =>
   /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z\d+/]+={0,2}$/.test(s);
 function obj(v: unknown): Record<string, unknown> {
@@ -129,6 +135,111 @@ function readMathAppearance(value: unknown): MathAppearance {
   };
 }
 
+function color(value: unknown) {
+  if (typeof value !== "string" || !COLOR.test(value)) throw new Error("Cor inválida no arquivo.");
+  return value;
+}
+
+function styleId(value: unknown) {
+  const id = str(value, 100);
+  if (!/^[a-z0-9][a-z0-9_-]*$/i.test(id)) throw new Error("Identificador de estilo inválido.");
+  return id;
+}
+
+function readEmphasis(value: Record<string, unknown>) {
+  return Object.fromEntries(EMPHASIS.flatMap((key) => {
+    const flag = value[key];
+    if (flag === undefined) return [];
+    if (typeof flag !== "boolean") throw new Error("Ênfase de texto inválida.");
+    return [[key, flag]];
+  }));
+}
+
+function readParagraphAppearance(raw: unknown): ParagraphAppearance {
+  const a = obj(raw);
+  const choice = <T extends string>(v: unknown, options: readonly T[]): T => {
+    if (typeof v !== "string" || !options.includes(v as T)) throw new Error("Opção de parágrafo inválida.");
+    return v as T;
+  };
+  if (a.tabSize !== undefined && !Number.isInteger(a.tabSize)) throw new Error("Tabulação inválida.");
+  return {
+    ...readEmphasis(a),
+    ...(a.role === undefined ? {} : { role: choice(a.role, TEXT_ROLES) }),
+    ...(a.font === undefined ? {} : { font: choice(a.font, TEXT_FONTS) }),
+    ...(a.align === undefined ? {} : { align: choice(a.align, TEXT_ALIGNMENTS) }),
+    ...(a.size === undefined ? {} : { size: num(a.size, 10, 48) }),
+    ...(a.indent === undefined ? {} : { indent: num(a.indent, 0, 120) }),
+    ...(a.tabSize === undefined ? {} : { tabSize: num(a.tabSize, 1, 12) }),
+    ...(a.color === undefined ? {} : { color: color(a.color) }),
+  };
+}
+
+function readNamedStyles<T>(raw: unknown, appearance: (value: unknown) => T): NamedStyle<T>[] {
+  if (!Array.isArray(raw) || raw.length > MAX_NAMED_STYLES) throw new Error("Catálogo de estilos inválido.");
+  const ids = new Set<string>(), names = new Set<string>();
+  return raw.map((value) => {
+    const s = obj(value), id = styleId(s.id), name = str(s.name, MAX_STYLE_NAME).normalize("NFC").trim();
+    const key = name.toLocaleLowerCase("pt-BR");
+    if (!name || /[\x00-\x1f\x7f]/.test(name) || ids.has(id) || names.has(key))
+      throw new Error("Estilo sem nome, inválido ou repetido.");
+    ids.add(id);
+    names.add(key);
+    return { id, name, appearance: appearance(s.appearance) };
+  });
+}
+
+function readWorksheetStyles(raw: unknown): WorksheetStyles {
+  const s = obj(raw);
+  return {
+    ...(s.paragraphs === undefined ? {} : { paragraphs: readNamedStyles(s.paragraphs, readParagraphAppearance) }),
+    ...(s.mathematics === undefined ? {} : { mathematics: readNamedStyles(s.mathematics, readMathAppearance) }),
+    ...(s.paragraphDefault === undefined ? {} : { paragraphDefault: styleId(s.paragraphDefault) }),
+    ...(s.mathDefault === undefined ? {} : { mathDefault: styleId(s.mathDefault) }),
+    ...(s.background === undefined ? {} : { background: color(s.background) }),
+  };
+}
+
+function readDecoration(raw: unknown): RegionDecoration {
+  const d = obj(raw);
+  return {
+    ...(d.border === undefined ? {} : { border: color(d.border) }),
+    ...(d.background === undefined ? {} : { background: color(d.background) }),
+  };
+}
+
+function readNoteFormat(raw: unknown, text: string): NoteFormat {
+  const f = obj(raw);
+  if (f.version !== 1) throw new Error("Versão de formatação de texto incompatível.");
+  text = normalizeText(text);
+  const count = paragraphsOf(text).length;
+  const list = (entries: unknown, max: number): unknown[] => {
+    if (!Array.isArray(entries) || entries.length > max) throw new Error("Lista de formatação inválida.");
+    return entries;
+  };
+  const indexes = new Set<number>();
+  const paragraphs = f.paragraphs === undefined ? undefined : list(f.paragraphs, count).map((value): ParagraphFormat => {
+    const p = obj(value), index = num(p.index, 0, count - 1);
+    if (!Number.isInteger(index) || indexes.has(index) || (p.list !== undefined && p.list !== "bullet" && p.list !== "number"))
+      throw new Error("Parágrafo ou lista inválida no arquivo.");
+    indexes.add(index);
+    return {
+      index,
+      ...(p.styleId === undefined ? {} : { styleId: styleId(p.styleId) }),
+      ...(p.list === undefined ? {} : { list: p.list }),
+      ...(p.local === undefined ? {} : { local: readParagraphAppearance(p.local) }),
+    };
+  }).sort((a, b) => a.index - b.index);
+  let previous = 0;
+  const marks = f.marks === undefined ? undefined : list(f.marks, text.length).map((value): TextSpan => {
+    const m = obj(value), start = num(m.start, previous, text.length), end = num(m.end, start + 1, text.length);
+    if (!Number.isInteger(start) || !Number.isInteger(end) || insideSurrogate(text, start) || insideSurrogate(text, end))
+      throw new Error("Trecho formatado inválido no arquivo.");
+    previous = end;
+    return { start, end, ...readEmphasis(m) };
+  });
+  return { version: 1, ...(paragraphs ? { paragraphs } : {}), ...(marks ? { marks } : {}) };
+}
+
 function readModelInfo(value: unknown): ModelInfo {
   const m = obj(value), origin = obj(m.origin), view = obj(m.view);
   const id = str(origin.id, 100);
@@ -182,6 +293,7 @@ function readBlock(
     throw new Error("A marca de rascunho deve ser booleana.");
   const base = {
     ...(b.scratch === undefined ? {} : { scratch: b.scratch }),
+    ...(b.decoration === undefined ? {} : { decoration: readDecoration(b.decoration) }),
     ...(b.anchor === undefined ? {} : { anchor: anchorName(str(b.anchor, MAX_ANCHOR_NAME)) }),
     ...(b.links === undefined ? {} : { links: readNavigationLinks(b.links, b.kind === "text") }),
     id: uniqueId(b.id, ids),
@@ -207,6 +319,7 @@ function readBlock(
         ...base,
         kind: b.kind,
         ...(appearance === undefined ? {} : { appearance }),
+        ...(b.mathStyle === undefined ? {} : { mathStyle: styleId(b.mathStyle) }),
         ...(b.product === undefined ? {} : { product: b.product }),
         ...(b.sourceFormat === undefined
           ? {}
@@ -220,11 +333,13 @@ function readBlock(
     case "text": {
       if (b.style !== "body" && b.style !== "heading")
         throw new Error("Estilo de texto inválido.");
+      const text = str(b.text, MAX_NOTE_LENGTH);
       return {
         ...base,
         kind: b.kind,
-        text: str(b.text, 4000),
+        text,
         style: b.style,
+        ...(b.formatting === undefined ? {} : { formatting: readNoteFormat(b.formatting, text) }),
       };
     }
     case "plot":
@@ -449,6 +564,7 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
     indexBase,
     ...(d.customUnits === undefined ? {} : { customUnits: readCustomUnits(d.customUnits) }),
     ...(d.modelInfo === undefined ? {} : { modelInfo: readModelInfo(d.modelInfo) }),
+    ...(d.styles === undefined ? {} : { styles: readWorksheetStyles(d.styles) }),
     blocks,
     print: { ...settings, breaks },
   };
@@ -468,6 +584,7 @@ export function deserializeRegions(input: string): RegionTransfer {
   return {
     documentId: documentId(d.documentId),
     blocks: readBlocks(d.blocks).map((b) => readBlock(b, ids)),
+    ...(d.styles === undefined ? {} : { styles: readWorksheetStyles(d.styles) }),
   };
 }
 

@@ -3,6 +3,10 @@ import type { TableColumn } from "./table";
 import type { ModelInfo } from "./modelInfo";
 import { inlineLinks, type NavigationLink } from "./navigation";
 import { expressionOperand, type VerificationOperand, type VerificationOperator } from "./verification";
+import {
+  LINE_BREAK, normalizeText, paragraphsOf, resolveMathAppearance, resolveParagraph,
+  type NoteFormat, type RegionDecoration, type WorksheetStyles,
+} from "./textFormat";
 export const PAGE_WIDTH = 794;
 export const PAGE_HEIGHT = 1123;
 export const BODY_WIDTH = 682;
@@ -10,7 +14,7 @@ export const BODY_HEIGHT = 902;
 export const FORMAT_VERSION = 2;
 export const MAX_PAGES = 60;
 export const MAX_BLOCKS = 650;
-export const LINE_BREAK = "\u2028";
+export { LINE_BREAK };
 export type IndexBase = 0 | 1;
 export const DEFAULT_INDEX_BASE: IndexBase = 1;
 export type BlockKind = Block["kind"];
@@ -23,6 +27,7 @@ interface Base {
   scratch?: boolean;
   anchor?: string;
   links?: NavigationLink[];
+  decoration?: RegionDecoration;
   id: string;
   x: number;
   y: number;
@@ -37,6 +42,7 @@ export interface MathAppearance {
 }
 export interface Equation extends Base {
   appearance?: MathAppearance;
+  mathStyle?: string;
   kind: "equation";
   source: string;
   sourceFormat?: "latex";
@@ -49,6 +55,7 @@ export interface Note extends Base {
   kind: "text";
   text: string;
   style: "body" | "heading";
+  formatting?: NoteFormat;
 }
 export interface Plot extends Base {
   kind: "plot";
@@ -108,6 +115,7 @@ export interface Worksheet {
   indexBase: IndexBase;
   customUnits?: UnitDefinition[];
   modelInfo?: ModelInfo;
+  styles?: WorksheetStyles;
   blocks: Block[];
   print: PrintSettings & { breaks: PageBreak[] };
 }
@@ -171,7 +179,7 @@ export function projectPages(doc: Worksheet, reportFileName?: string): Sheet[] {
   for (const b of doc.blocks) {
     const page = pages[pageIndexAt(breaks, b.y)];
     page.blocks.push(b);
-    if (page === last) page.endY = Math.max(page.endY, b.y + blockHeight(b));
+    if (page === last) page.endY = Math.max(page.endY, b.y + blockHeight(b, doc.styles));
   }
   return pages;
 }
@@ -194,13 +202,24 @@ export const clamp = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));
 // Textareas expose LF on every platform, including for old files written with CRLF.
 export function noteText(text: string) {
-  return text.replace(/\r\n?/g, "\n");
+  return normalizeText(text);
 }
-function contentHeight(b: Block) {
+function contentHeight(b: Block, styles?: WorksheetStyles) {
   if (b.kind === "plot") return 212;
   if (b.kind === "image") return b.height + (b.label ? 23 : 0);
   if (b.kind === "text") {
     const text = noteText(b.text);
+    if (b.formatting || styles?.paragraphDefault || styles?.paragraphs?.length) {
+      const paragraphs = new Map(b.formatting?.paragraphs?.map((p) => [p.index, p]));
+      return paragraphsOf(text).reduce((height, part) => {
+        const format = paragraphs.get(part.index), look = resolveParagraph(b.style, format, styles);
+        const width = b.w - look.indent - (format?.list ? 26 : 0);
+        const perLine = Math.max(7, width / (look.size * (look.font === "mono" ? 0.61 : 0.54)));
+        const lines = part.text.split(LINE_BREAK).reduce((count, line) =>
+          count + Math.max(1, Math.ceil(line.replaceAll("\t", " ".repeat(look.tabSize)).length / perLine)), 0);
+        return height + lines * look.size * (look.role === "body" ? 1.6 : 1.3) + (part.index ? 4 : 0);
+      }, 0);
+    }
     const heading = b.style === "heading";
     const perLine = Math.max(7, b.w / (heading ? 10 : 7));
     const lines = text
@@ -214,12 +233,13 @@ function contentHeight(b: Block) {
   if (b.kind === "summary") return 70;
   if (b.kind === "verification") return 155;
   if (b.kind === "table") return 98 + Math.min(b.mode === "input" ? b.rows.length : 4, 4) * 25;
-  return b.substitution ? 91 : 69;
+  const size = resolveMathAppearance(b, styles)?.size ?? 19;
+  return (b.substitution ? 91 : 69) + Math.max(0, size - 19) * (b.substitution ? 2 : 1.4);
 }
-export function blockHeight(b: Block) {
+export function blockHeight(b: Block, styles?: WorksheetStyles) {
   const links = b.links?.length ?? 0;
   const inText = b.kind === "text" && b.links ? inlineLinks(noteText(b.text), b.links).length : 0;
-  return contentHeight(b) + (b.anchor ? 20 : 0) + (links - inText) * 24;
+  return contentHeight(b, styles) + (b.anchor ? 20 : 0) + (links - inText) * 24;
 }
 export function createBlock(kind: BlockKind, x: number, y: number): Block {
   const widths = {
@@ -282,13 +302,14 @@ export function placeBlock(
   blocks: readonly Block[],
   block: Block,
   bottom = Number.MAX_SAFE_INTEGER,
+  styles?: WorksheetStyles,
 ): Block | undefined {
   let y = block.y;
-  const height = blockHeight(block);
+  const height = blockHeight(block, styles);
   for (const other of ordered(blocks)) {
     if (y + height + 6 <= other.y) break;
     if (other.x + other.w <= block.x || block.x + block.w <= other.x) continue;
-    const after = other.y + blockHeight(other);
+    const after = other.y + blockHeight(other, styles);
     if (y < after + 6) y = block.y + Math.ceil((after + 12 - block.y) / 8) * 8;
   }
   return y + height <= Math.min(bottom, Number.MAX_SAFE_INTEGER)

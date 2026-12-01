@@ -7,9 +7,15 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Check, Link, X } from "lucide-react";
+import { Bold, Check, Italic, Link, Underline, X } from "lucide-react";
 import { LINE_BREAK, noteText, type Block, type Note } from "../core/model";
 import { validInlineText } from "../core/navigation";
+import {
+  MAX_NOTE_LENGTH, paragraphStyles, paragraphsAt, reflowNoteFormat, resolveParagraph,
+  toggleMark, withParagraphFormat, type ListKind, type Mark, type NoteFormat,
+  type ParagraphFormat, type TextAlign, type WorksheetStyles,
+} from "../core/textFormat";
+import { NoteContent } from "./NavigationLinks";
 
 export type EditField = "source" | "text" | "label";
 export interface EditTarget {
@@ -24,6 +30,7 @@ export interface EditorDraft {
   label?: string;
   text?: string;
   style?: Note["style"];
+  formatting?: NoteFormat;
 }
 export interface EditorHandle {
   apply: (restoreFocus?: boolean) => boolean;
@@ -210,18 +217,92 @@ export function TextEditor({
   values,
   onDraft,
   onLinkText,
+  styles,
   ...actions
-}: ActiveEditor & { block: Block }) {
+}: ActiveEditor & { block: Block; styles?: WorksheetStyles }) {
   const note =
     block.kind === "text" && target.field === "text" ? block : undefined;
   const value = note
-    ? (values.text ?? note.text)
+    ? noteText(values.text ?? note.text)
     : (values.label ?? block.label);
   const style = values.style ?? note?.style ?? "body";
-  function setValue(text: string) {
-    onDraft(note ? { text, style } : { label: text });
-  }
+  const formatting = Object.hasOwn(values, "formatting") ? values.formatting : note?.formatting;
   const field = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const [selection, setSelection] = useState<[number, number]>([value.length, value.length]);
+  const lastSelection = useRef(selection);
+  const beforeInput = useRef<[number, number] | undefined>(undefined);
+  const pending = useRef<[number, number] | null>(null);
+  type Entry = { text: string; formatting?: NoteFormat; range: [number, number] };
+  const history = useRef<{ past: Entry[]; future: Entry[] }>({ past: [], future: [] });
+  const definitions = paragraphStyles(styles);
+  const indexes = paragraphsAt(value, selection[0], selection[1]);
+  const current = formatting?.paragraphs?.find((p) => p.index === indexes[0]);
+  const look = resolveParagraph(style, current, styles);
+  const range = (): [number, number] => [
+    field.current?.selectionStart ?? lastSelection.current[0],
+    field.current?.selectionEnd ?? lastSelection.current[1],
+  ];
+  function remember(next = range()) {
+    lastSelection.current = next;
+    setSelection((prev) => prev[0] === next[0] && prev[1] === next[1] ? prev : next);
+  }
+  function restore(next: [number, number]) {
+    const input = field.current;
+    input?.focus({ preventScroll: true });
+    input?.setSelectionRange(next[0], next[1]);
+    remember(next);
+  }
+  function change(text: string, format: NoteFormat | undefined, desired?: [number, number],
+    previous = lastSelection.current) {
+    if (text === value && format === formatting) {
+      if (desired) restore(desired);
+      return;
+    }
+    const h = history.current;
+    h.past = [...h.past.slice(-79), { text: value, formatting, range: previous }];
+    h.future = [];
+    pending.current = desired ?? null;
+    onDraft({ text, style, formatting: format });
+  }
+  function historyStep(redo: boolean) {
+    const h = history.current;
+    const entry = (redo ? h.future : h.past).pop();
+    if (!entry) return;
+    (redo ? h.past : h.future).push({ text: value, formatting, range: range() });
+    pending.current = entry.range;
+    onDraft({ text: entry.text, style, formatting: entry.formatting });
+  }
+  function readText(text: string) {
+    const previous = beforeInput.current ?? lastSelection.current;
+    beforeInput.current = undefined;
+    const next = noteText(text);
+    change(next, reflowNoteFormat(value, next, formatting, previous), undefined, previous);
+    remember();
+  }
+  function insert(text: string) {
+    const [start, end] = range();
+    const next = value.slice(0, start) + text + value.slice(end);
+    if (next.length > MAX_NOTE_LENGTH) return;
+    const caret: [number, number] = [start + text.length, start + text.length];
+    change(next, reflowNoteFormat(value, next, formatting, [start, end]), caret, [start, end]);
+  }
+  function paragraph(patch: Partial<Omit<ParagraphFormat, "index">>) {
+    const selected = range();
+    change(value, withParagraphFormat(formatting, paragraphsAt(value, ...selected), patch), selected, selected);
+  }
+  function mark(key: Mark) {
+    const [start, end] = range();
+    if (start === end) return;
+    const base = new Map(formatting?.paragraphs?.map((p) => [p.index, p]));
+    const positions: boolean[] = [];
+    let offset = 0;
+    for (const [index, part] of value.split("\n").entries()) {
+      const active = resolveParagraph(style, base.get(index), styles)[key];
+      for (let n = 0; n <= part.length; n++) positions[offset++] = active;
+    }
+    change(value, toggleMark(value, formatting, start, end, key, (at) => positions[at] ?? false),
+      [start, end], [start, end]);
+  }
   function linkSelection() {
     const input = field.current;
     const text = input?.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0).trim();
@@ -229,61 +310,110 @@ export function TextEditor({
     else onLinkText?.(block.id);
   }
   useLayoutEffect(() => {
-    const input = field.current;
-    if (!input) return;
-    input.focus({ preventScroll: true });
-    const range = target.range ?? [input.value.length, input.value.length];
-    input.setSelectionRange(range[0], range[1]);
+    const length = field.current?.value.length ?? 0;
+    restore(target.range ?? [length, length]);
   }, [target]);
+  useLayoutEffect(() => {
+    if (!pending.current) return;
+    const saved = pending.current;
+    pending.current = null;
+    restore(saved);
+  }, [values]);
 
   return (
     <EditorFrame
       {...actions}
       name={note ? "Editor de texto" : "Editor de rótulo"}
       multiline={!!note}
-      read={() => (note ? { text: value, style } : { label: value })}
+      read={() => (note ? { text: value, style, formatting } : { label: value })}
       onEditorKeyDown={(e) => {
-        if (!note || !onLinkText || !(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "k") return false;
-        linkSelection();
-        return true;
+        if (!note || e.target !== field.current) return false;
+        const control = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+        beforeInput.current = range();
+        if (control && !e.altKey) {
+          if (key === "k" && onLinkText) { linkSelection(); return true; }
+          if (key === "z" || key === "y") { historyStep(key === "y" || e.shiftKey); return true; }
+          if (key === "b" || key === "i" || key === "u") {
+            mark(key === "b" ? "bold" : key === "i" ? "italic" : "underline"); return true;
+          }
+        }
+        if ((key === "enter" && e.shiftKey && !e.altKey && !control) ||
+          (e.altKey && !control && !e.shiftKey && e.code === "KeyT")) {
+          insert(key === "enter" ? LINE_BREAK : "\t");
+          return true;
+        }
+        return false;
       }}
       tools={
-        note && (
-          <><select
-            aria-label="Estilo do texto na folha"
-            value={style}
-            onChange={(e) => {
-              onDraft({ text: value, style: e.target.value as Note["style"] });
-              field.current?.focus({ preventScroll: true });
-            }}
-          >
-            <option value="body">Texto</option>
-            <option value="heading">Título de seção</option>
-          </select>
-          {onLinkText && <button type="button" onClick={linkSelection} title="Vincular trecho (Ctrl/⌘+K)">
-            <Link size={14} aria-hidden="true" /> Vincular trecho
-          </button>}</>
-        )
+        note && onLinkText && <button type="button" onClick={linkSelection} title="Vincular trecho (Ctrl/⌘+K)">
+          <Link size={14} aria-hidden="true" /> Vincular trecho
+        </button>
       }
     >
       {note ? (
+        <>
+        <div className="note-toolbar" role="group" aria-label="Formatação do texto">
+          <select aria-label="Estilo do texto na folha" value={current?.styleId ?? (style === "heading" ? "heading" : "")}
+            onChange={(e) => paragraph({ styleId: e.target.value || undefined })}>
+            <option value="">Padrão da região</option>
+            {definitions.map((definition) => <option key={definition.id} value={definition.id}>{definition.name}</option>)}
+          </select>
+          {([["bold", "Negrito", Bold], ["italic", "Itálico", Italic], ["underline", "Sublinhado", Underline]] as const)
+            .map(([key, label, Icon]) => {
+              const [start, end] = selection;
+              const explicit = formatting?.marks?.find((span) => span.start <= start && start < span.end);
+              const active = explicit?.[key] ?? look[key];
+              return <button key={key} type="button" aria-label={label} title={label}
+                disabled={start === end} aria-pressed={active} onClick={() => mark(key)}><Icon size={14} /></button>;
+            })}
+          <select aria-label="Lista do parágrafo" value={current?.list ?? ""}
+            onChange={(e) => paragraph({ list: (e.target.value || undefined) as ListKind | undefined })}>
+            <option value="">Sem lista</option><option value="bullet">Lista com marcadores</option><option value="number">Lista numerada</option>
+          </select>
+          <select aria-label="Alinhamento do parágrafo" value={look.align}
+            onChange={(e) => paragraph({ local: { align: e.target.value as TextAlign } })}>
+            <option value="left">À esquerda</option><option value="center">Centralizado</option>
+            <option value="right">À direita</option><option value="justify">Justificado</option>
+          </select>
+          <label>Recuo (px)<input type="number" min={0} max={120} value={look.indent} onChange={(e) => {
+              const indent = e.target.valueAsNumber;
+              if (indent >= 0 && indent <= 120 && indent !== look.indent) {
+                const selected = range();
+                change(value, withParagraphFormat(formatting, paragraphsAt(value, ...selected), { local: { indent } }));
+              }
+          }} /></label>
+          <label>Tabulação (espaços)<input type="number" min={1} max={12} value={look.tabSize} onChange={(e) => {
+            const tabSize = e.target.valueAsNumber, selected = range();
+            if (Number.isInteger(tabSize) && tabSize >= 1 && tabSize <= 12)
+              change(value, withParagraphFormat(formatting, paragraphsAt(value, ...selected), { local: { tabSize } }));
+          }} /></label>
+          <button type="button" onClick={() => insert("\t")} title="Inserir tabulação (Alt+T)">Inserir tabulação</button>
+          {current?.local && <button type="button" onClick={() => paragraph({ local: undefined })}>Herdar estilo</button>}
+        </div>
         <textarea
           ref={(el) => {
             field.current = el;
           }}
           aria-label="Texto na folha"
-          className={
-            style === "heading" ? "note-input heading-input" : "note-input"
-          }
+          className="note-input"
           rows={Math.min(
             10,
             Math.max(2, noteText(value).split(/[\n\u2028]/).length),
           )}
-          maxLength={4000}
+          maxLength={MAX_NOTE_LENGTH}
+          style={{ tabSize: look.tabSize }}
           value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => manualLineBreak(e, setValue)}
+          onSelect={() => remember()}
+          onBeforeInput={() => { beforeInput.current = range(); }}
+          onPaste={() => { beforeInput.current = range(); }}
+          onCut={() => { beforeInput.current = range(); }}
+          onChange={(e) => readText(e.target.value)}
         />
+        {(formatting || styles?.paragraphs?.length || styles?.paragraphDefault) &&
+          <div className="note note-format-preview" aria-hidden="true">
+            <NoteContent block={{ ...note, text: value, style, formatting }} styles={styles} />
+          </div>}
+        </>
       ) : (
         <input
           ref={(el) => {
@@ -293,7 +423,7 @@ export function TextEditor({
           className="label-input"
           maxLength={180}
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => onDraft({ label: e.target.value })}
         />
       )}
     </EditorFrame>
@@ -319,6 +449,8 @@ export function textRange(field: HTMLElement): [number, number] | undefined {
     prefix.selectNodeContents(part ?? field);
     prefix.setEnd(node, index);
     let length = prefix.toString().length;
+    const paragraphStart = part?.getAttribute("data-text-start");
+    if (paragraphStart !== undefined && paragraphStart !== null) return length + Number(paragraphStart);
     for (
       let prev = part?.previousElementSibling;
       prev;

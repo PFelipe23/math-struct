@@ -131,10 +131,12 @@ import {
 import { DraftRecovery } from "./DraftRecovery";
 import { useDocument, type History } from "./useDocument";
 import { LinkEditor, NavigationDialog, type LinkStatus } from "./NavigationLinks";
+import { DocumentStyles } from "./DocumentStyles";
+import { firstSectionTitle, reflowNoteFormat } from "../core/textFormat";
 import { verificationSides } from "../core/verification";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
-type Modal = "help" | "templates" | "model" | "replace" | "units" | null;
+type Modal = "help" | "templates" | "model" | "replace" | "units" | "styles" | null;
 type BrowserLocation = { folder: ReturnType<typeof browserFolderFiles>; member: string };
 type LinkPoint = { regionId: string; linkId: string };
 type DocumentReturn = {
@@ -160,6 +162,7 @@ const modalTitles = {
   model: "Ficha do modelo",
   replace: "Trocar de documento?",
   units: "Unidades do documento",
+  styles: "Estilos da memória",
 };
 const instruments = [
   { kind: "equation", name: "Equação", Icon: SquareFunction },
@@ -325,13 +328,13 @@ export function App() {
       ordered(viewBlocks).filter(
         (b) =>
           free ||
-          (b.kind === "text" && b.style === "heading") ||
+          (b.kind === "text" && !!firstSectionTitle(b, doc.styles)) ||
           b.kind === "plot" ||
           b.kind === "table" ||
           b.kind === "verification" ||
           b.kind === "summary",
       ),
-    [free, viewBlocks],
+    [free, viewBlocks, doc.styles],
   );
   const results = useMemo(
     () => calculate({ blocks, indexBase: doc.indexBase, customUnits: doc.customUnits }),
@@ -414,9 +417,13 @@ export function App() {
     edit(
       (d) => {
         const before = d.blocks.find((b) => b.id === id);
+        const applied = before?.kind === "text" && "text" in patch && typeof patch.text === "string" &&
+          !Object.hasOwn(patch, "formatting")
+          ? { ...patch, formatting: reflowNoteFormat(before.text, patch.text, before.formatting) }
+          : patch;
         if (
           !before ||
-          Object.entries(patch).every(
+          Object.entries(applied).every(
             ([key, v]) => Reflect.get(before, key) === v,
           )
         )
@@ -424,7 +431,7 @@ export function App() {
         return {
           ...d,
           blocks: d.blocks.map((b) =>
-            b === before ? ({ ...b, ...patch } as Block) : b,
+            b === before ? ({ ...b, ...applied } as Block) : b,
           ),
         };
       },
@@ -950,14 +957,15 @@ export function App() {
       return;
     }
     const start = after
-      ? { x: after.x, y: after.y + blockHeight(after) + 12 }
+      ? { x: after.x, y: after.y + blockHeight(after, doc.styles) + 12 }
       : (point ??
         (free ? canvas.current?.insertionPoint() : null) ?? {
           x: 0,
           y: page.startY,
         });
     const defaults = createBlock(kind, start.x, start.y);
-    if (defaults.kind === "equation" && doc.modelInfo?.equationAppearance)
+    if (defaults.kind === "equation" && doc.modelInfo?.equationAppearance &&
+        !doc.styles?.mathDefault && !doc.styles?.mathematics?.length)
       defaults.appearance = { ...doc.modelInfo.equationAppearance };
     const b = { ...defaults, ...extra } as Block;
     let placed = point
@@ -968,6 +976,7 @@ export function App() {
           free
             ? undefined
             : Math.min(page.endY, page.startY + geometry.bodyHeight),
+          doc.styles,
         );
     if (after && !free && !placed) {
       for (const next of pages.slice(pageIndex + 1)) {
@@ -975,6 +984,7 @@ export function App() {
           next.blocks,
           { ...b, y: next.startY },
           Math.min(next.endY, next.startY + geometry.bodyHeight),
+          doc.styles,
         );
         if (placed) break;
       }
@@ -1291,6 +1301,16 @@ export function App() {
     setFileMenu(false);
     setModal("units");
   }
+  function openStyles() {
+    if (!commitEditor()) return;
+    setFileMenu(false);
+    setModal("styles");
+  }
+  function closeStyles() {
+    setModal(null);
+    if (selected) focusRegion(selected.id);
+    else requestAnimationFrame(() => menu.current?.querySelector("button")?.focus());
+  }
   function openModelDialog(kind: "templates" | "model") {
     if (!commitEditor()) return;
     setFileMenu(false);
@@ -1330,7 +1350,7 @@ export function App() {
         k = e.key.toLowerCase();
       const writing = isEditorEvent(e);
       if (e.defaultPrevented || e.isComposing) return;
-      if (navigationEditor || leavingLink) return;
+      if (navigationEditor || leavingLink || modal === "styles") return;
       if (tableEditor && !(control && k === "s")) return;
       if (k === "escape") {
         if (editor) {
@@ -1585,6 +1605,7 @@ export function App() {
   const regionActions: RegionProps = {
     results,
     symbolDocument: doc,
+    styles: doc.styles,
     guides,
     rulers,
     rulerUnit,
@@ -1726,6 +1747,7 @@ export function App() {
                 </button>
               )}
               <button onClick={openUnits}>Unidades do documento…</button>
+              <button onClick={openStyles}>Estilos da memória…</button>
               <button
                 onClick={() => {
                   setFileMenu(false);
@@ -1881,7 +1903,7 @@ export function App() {
                   const name =
                     b.label ||
                     (b.kind === "text"
-                      ? b.text
+                      ? firstSectionTitle(b, doc.styles) ?? b.text
                       : b.kind === "equation"
                         ? b.source
                         : "") ||
@@ -2128,7 +2150,7 @@ export function App() {
           {!free &&
             selected &&
             (selected.x + selected.w > geometry.bodyWidth ||
-              selected.y + blockHeight(selected) >
+              selected.y + blockHeight(selected, doc.styles) >
                 page.startY + page.contentHeight) && (
               <p className="print-overflow" aria-live="polite">
                 A região ativa ultrapassa a área útil deste papel. Consulte os
@@ -2441,7 +2463,13 @@ export function App() {
           </button>
         </div>
       )}
-      {modal && (
+      {modal === "styles" && (
+        <DocumentStyles styles={doc.styles} onClose={closeStyles} onApply={(styles) => {
+          edit((before) => JSON.stringify(before.styles ?? {}) === JSON.stringify(styles) ? before : { ...before, styles });
+          closeStyles();
+        }} />
+      )}
+      {modal && modal !== "styles" && (
         <div
           className="scrim"
           onMouseDown={(e) => {
@@ -2525,6 +2553,8 @@ export function App() {
                     ["Alt + Page Up / Page Down", "Focar a região anterior ou seguinte pela ordem da folha"],
                     ["Alt + ← na folha", "Voltar ao vínculo que iniciou a navegação"],
                     ["Ctrl/⌘ + K", "Criar um vínculo de navegação na região ou no trecho selecionado"],
+                    ["Ctrl/⌘ + B / I / U", "Negrito, itálico ou sublinhado no trecho de texto selecionado"],
+                    ["Alt + T no texto", "Inserir uma tabulação sem mudar o foco"],
                     ["F1 no editor", "Consultar a ajuda do símbolo e voltar com Esc"],
                     ["Alt + M", "Alternar notação visual e entrada linear"],
                     [":= / = final", "Definir / avaliar"],
@@ -2604,6 +2634,7 @@ export function App() {
             className="measurement-regions"
             origin={{ x: 0, y: 0 }}
             blocks={measureDoc.blocks}
+            styles={measureDoc.styles}
             results={results}
             onFollowLink={() => {}}
             navigationStatus={navigationStatus}

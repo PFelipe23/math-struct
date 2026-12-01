@@ -24,6 +24,7 @@ import {
   type Sheet,
   type Block,
   type Equation,
+  type MathAppearance,
   type Point,
 } from "../core/model";
 import { symbolDescription } from "./SymbolTools";
@@ -41,6 +42,7 @@ import { RootReportView } from "./RootReport";
 import { LinearSystemReportView } from "./LinearSystemReport";
 import { VerificationView } from "./VerificationView";
 import { inlineLinks } from "../core/navigation";
+import { resolveMathAppearance, type WorksheetStyles } from "../core/textFormat";
 import { AnchorBadge, LinkButton, NoteContent, type LinkAction, type LinkStatusFor } from "./NavigationLinks";
 import {
   TextEditor,
@@ -51,6 +53,7 @@ import {
 
 export interface RegionProps {
   symbolDocument?: Worksheet;
+  styles?: WorksheetStyles;
   results: Map<string, Result>;
   grid?: boolean;
   selected?: string;
@@ -88,7 +91,9 @@ interface Props extends RegionProps {
   page: Sheet;
   index: number;
 }
-function EqView({ b, r, speech }: { b: Equation; r?: Result; speech?: string }) {
+function EqView({ b, r, speech, appearance }: {
+  b: Equation; r?: Result; speech?: string; appearance?: MathAppearance;
+}) {
   const printing = useContext(PrintMath);
   if (!b.source)
     return <span className="empty-equation">Digite uma equação</span>;
@@ -124,10 +129,10 @@ function EqView({ b, r, speech }: { b: Equation; r?: Result; speech?: string }) 
       >
         {printing && r?.printTerms ? (
           r.printTerms.map((term, i) => (
-            <MathView key={i} latex={term} appearance={b.appearance} />
+            <MathView key={i} latex={term} appearance={appearance} />
           ))
         ) : r?.latex ? (
-          <MathView latex={r.latex} appearance={b.appearance} />
+          <MathView latex={r.latex} appearance={appearance} />
         ) : (
           <code>{b.source}</code>
         )}
@@ -136,6 +141,7 @@ function EqView({ b, r, speech }: { b: Equation; r?: Result; speech?: string }) 
             {!printing && <span className="equals">=</span>}
             <strong className="numeric-result">
               <MathView
+                appearance={appearance}
                 latex={
                   (printing ? "=" : "") +
                   valueLatex
@@ -161,14 +167,16 @@ function EqView({ b, r, speech }: { b: Equation; r?: Result; speech?: string }) 
           {printing && r.printSubstitution ? (
             <>
               {r.printSubstitution.map((term, i) => (
-                <MathView key={i} latex={term} />
+                <MathView key={i} latex={term} appearance={appearance} />
               ))}
               <MathView
+                appearance={appearance}
                 latex={"=" + valueLatex}
               />
             </>
           ) : (
             <MathView
+              appearance={appearance}
               latex={
                 r.substitution +
                 " = " +
@@ -185,6 +193,7 @@ export function RegionLayer({
   className,
   projected = false,
   blocks,
+  styles,
   origin,
   results,
   selected,
@@ -485,7 +494,7 @@ export function RegionLayer({
           const h =
             el && !el.classList.contains("overview-region")
               ? el.offsetHeight
-              : blockHeight(b);
+              : blockHeight(b, styles);
           return intersects(rect, {
             left: b.x,
             top: b.y,
@@ -598,10 +607,11 @@ export function RegionLayer({
           }}
         />
       )}
-      {(onSelect ? ordered(blocks) : blocks).map((b, index) => {
+      {(onSelect || printMath ? ordered(blocks) : blocks).map((b, index) => {
         const r = results.get(b.id),
           ref = b.kind === "summary" ? results.get(b.target) : undefined;
         const active = editing?.target.id === b.id ? editing : undefined;
+        const appearance = b.kind === "equation" ? resolveMathAppearance(b, styles) : undefined;
         const overview = compact && !active;
         const canFollow = !active && !!onFollowLink && !!navigationStatus;
         const placed = canFollow && b.kind === "text" && b.links ? inlineLinks(noteText(b.text), b.links) : [];
@@ -626,14 +636,16 @@ export function RegionLayer({
             aria-description={descriptionId ? undefined : scratchMessage}
             className={`block b-${b.kind} ${overview ? "overview-region" : ""} ${active ? "editing" : ""} ${selection.includes(b.id) ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
             style={{
-              ...(b.kind === "equation" && b.appearance?.size
-                ? { "--math-size": b.appearance.size + "px" }
+              ...(appearance?.size
+                ? { "--math-size": appearance.size + "px" }
                 : {}),
+              backgroundColor: b.decoration?.background,
+              boxShadow: b.decoration?.border ? `inset 0 0 0 1px ${b.decoration.border}` : undefined,
               left: (b.x - origin.x) * factor,
               top: (b.y - origin.y) * factor,
               width: overview ? Math.max(6, b.w * factor) : b.w,
               height: overview
-                ? Math.max(4, blockHeight(b) * factor)
+                ? Math.max(4, blockHeight(b, styles) * factor)
                 : undefined,
               scale: projected && !overview ? scale : undefined,
             }}
@@ -719,7 +731,7 @@ export function RegionLayer({
                 )}
                 {b.kind === "text" &&
                   (active ? (
-                    <TextEditor {...active} block={b} />
+                    <TextEditor {...active} block={b} styles={styles} />
                   ) : (
                     <div
                       className={
@@ -727,7 +739,7 @@ export function RegionLayer({
                       }
                       data-edit-field="text"
                     >
-                      <NoteContent block={b} placed={placed} lookup={navigationStatus} onFollow={onFollowLink} />
+                      <NoteContent block={b} placed={placed} lookup={navigationStatus} onFollow={onFollowLink} styles={styles} />
                     </div>
                   ))}
                 {b.kind === "image" && (
@@ -768,10 +780,10 @@ export function RegionLayer({
                         sourceFormat={b.sourceFormat}
                         symbolDocument={symbolDocument}
                         results={results}
-                        appearance={b.appearance}
+                        appearance={appearance}
                       />
                     ) : (
-                      <EqView b={b} r={r} speech={speech} />
+                      <EqView b={b} r={r} speech={speech} appearance={appearance} />
                     )}
                   </>
                 )}
@@ -902,6 +914,7 @@ export function Paper({
           "--sheet-scale": actions.scale ?? 1,
           width: g.width,
           height: g.height,
+          backgroundColor: doc.styles?.background,
           "--paper-left": g.margins.left + "px",
           "--paper-right": g.margins.right + "px",
           "--paper-head": Math.max(0, g.margins.top - 18) + "px",
@@ -949,6 +962,7 @@ export function Paper({
             projected
             scale={projection.scale}
             blocks={page.blocks}
+            styles={doc.styles}
             results={actions.results}
             origin={projection.tile}
           />
@@ -956,6 +970,7 @@ export function Paper({
       ) : (
         <RegionLayer
           {...actions}
+          styles={doc.styles}
           className="page-body"
           origin={{ x: 0, y: page.startY }}
           layoutViewport={{

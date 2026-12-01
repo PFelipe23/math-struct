@@ -13,8 +13,10 @@ O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2.
 | `customUnits` | Cadastro opcional de até 64 unidades, com `symbol`, `factor` e `reference`. |
 | `blocks` | Lista única de regiões do documento |
 | `modelInfo` | Ficha opcional da memória derivada de modelo, incluindo autoria, histórico e vista de abertura |
+| `styles` | Catálogos opcionais de estilos de parágrafo e de matemática, padrões e fundo da memória |
 | `block.id`, `kind`, `label` | Identidade estável, tipo e descrição da região |
 | `block.anchor`, `block.links` | Nome opcional da âncora e lista de vínculos de navegação da região |
+| `block.decoration` | Borda e fundo opcionais da região |
 | `block.x`, `block.y`, `block.w` | Coordenadas do canto superior esquerdo e largura em pixels lógicos. A origem `(0, 0)` corresponde ao início da área de conteúdo da primeira folha |
 | `print.paper`, `print.orientation` | `A4`, `A3` ou `Letter` (Carta); `portrait` ou `landscape` |
 | `print.report` | Identificação opcional com obra (`project`), autor, revisão, rodapé, texto de abertura (`firstHeading`), opções `firstDifferent`, `fileName`, `numbering` e imagem incorporada em `logo`. Os campos de texto aceitam até 180 caracteres. |
@@ -24,7 +26,7 @@ O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2.
 
 A primeira quebra começa em zero. Cada faixa inclui sua coordenada inicial e vai até a próxima quebra, que já pertence à faixa seguinte. A última acolhe também as regiões mais distantes no documento. As coordenadas aceitam números finitos a partir de zero, inclusive fracionários. A largura mínima é 90 px. Uma região em `(2450.25, 3270.75)` mantém essa posição ao salvar e reabrir.
 
-O cálculo percorre as regiões por `y` crescente, depois por `x` crescente. Em coordenadas idênticas, compara o ID pelas unidades de código UTF-16, sem normalização. A posição na lista JSON, o zoom e as configurações de impressão são independentes dessa ordem.
+O cálculo percorre as regiões por `y` crescente, depois por `x` crescente. Em coordenadas idênticas, compara o ID pelas unidades de código UTF-16, sem normalização. A posição na lista JSON, o zoom, os estilos e as configurações de impressão são independentes dessa ordem.
 
 Os parâmetros de uma função recebem seus valores na chamada. Os demais nomes conservam a definição visível na posição da função. Por exemplo, com `a := 2`, `f(x) := a*x` e depois `a := 10`, a expressão `a + f(3)` vale 16. O inspetor permite visitar as duas definições de `a`. Quando uma expressão usa um nome antes da primeira definição, o diagnóstico identifica o símbolo na região do uso e o inspetor permite saltar para a definição posterior.
 
@@ -137,3 +139,14 @@ A propriedade opcional `appearance` de uma equação aceita `font` (`serif` ou `
 O leitor valida os IDs de páginas e regiões no mesmo documento, coordenadas, imagens e quebras de impressão. O limite é 16 MiB, 60 quebras e 650 regiões. Encontrar uma versão futura exibe a versão recebida e orienta a atualizar o MathStruct. A memória aberta continua disponível.
 
 O campo booleano opcional `scratch` pertence a cada região. Quando verdadeiro, o editor a identifica como rascunho e a omite da paginação do relatório. A ausência do campo inclui a região no relatório. O cálculo e a resolução de dependências percorrem todas as regiões.
+## Texto formatado e estilos
+
+A região `text` continua guardando o conteúdo em `text` e o fallback em `style` (`body` ou `heading`). Sem `formatting`, um arquivo anterior é exibido com parágrafos ou títulos, sem alteração do texto. A extensão opcional `formatting.version: 1` descreve a formatação sem acrescentar markup ao conteúdo.
+
+- `formatting.paragraphs` lista apenas parágrafos editados. Cada entrada tem `index` começando em zero, `styleId` opcional, `local` para ajustes de aparência e `list` opcional (`bullet` ou `number`).
+- `formatting.marks` guarda faixas ordenadas e não sobrepostas, com `start` incluso e `end` exclusivo. Os limites são offsets em UTF-16 no texto com finais de linha normalizados para LF e não podem dividir um par substituto. As chaves opcionais são `bold`, `italic` e `underline`. Um valor `false` suprime a ênfase herdada.
+- LF separa parágrafos. U+2028 indica quebra manual dentro de um parágrafo. U+0009 é uma tabulação. A largura e as quebras automáticas não mudam o conteúdo nem seus offsets.
+
+O catálogo `styles` pode ter `paragraphs` e `mathematics` de até 64 itens por categoria, cada um com `id`, `name` e `appearance`. `paragraphDefault` e `mathDefault` referem-se aos estilos padrão. Os IDs nativos de texto são `body`, `heading` e `subheading`. O de matemática é `math`. As regiões de equação podem apontar para outro estilo com `mathStyle`. Os ajustes nos parágrafos e em `appearance` da equação têm precedência local. Nenhuma dessas propriedades altera a expressão ou seu resultado.
+
+`styles.background`, `block.decoration.border` e `block.decoration.background` usam cor hexadecimal RGB com seis dígitos. Estilos e decorações são opcionais na versão 2. Editores anteriores que não reconhecem esses campos podem deixá-los de fora ao salvar. [Uso no editor](ESTILOS.md)

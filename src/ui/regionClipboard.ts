@@ -19,6 +19,7 @@ import { copyTableCells, remapColumnReferences } from "../core/table";
 import { verificationOperators, type VerificationOperand } from "../core/verification";
 import { fromLatex } from "../core/latex";
 import { copyAnchorName } from "../core/navigation";
+import { paragraphsOf, resolveMathAppearance, resolveParagraph } from "../core/textFormat";
 import { groupDelta } from "./selection";
 
 const mime = "application/x-mathstruct-regions+json";
@@ -33,6 +34,7 @@ export function writeRegions(
     version: 1,
     documentId: doc.documentId,
     blocks,
+    ...(doc.styles === undefined ? {} : { styles: doc.styles }),
   });
   if (new Blob([structured]).size > MAX_FILE_BYTES)
     throw new Error("A seleção excede 16 MiB.");
@@ -161,9 +163,23 @@ export function copyRegions(
     b.anchor ? [[b.id, copyAnchorName(b.anchor, anchorNames)] as const] : [],
   ));
   const copies = blocks.map((b): Block => {
+    const detached = source.documentId !== doc.documentId && source.styles;
+    const format = b.kind === "text" ? b.formatting : undefined;
+    const paragraphs = detached && b.kind === "text" ? new Map(format?.paragraphs?.map((p) => [p.index, p])) : null;
     const base = {
       id: ids.get(b.id)!, x: b.x + delta.x, y: b.y + delta.y,
       ...(b.anchor ? { anchor: copiedAnchors.get(b.id)! } : {}),
+      ...(detached && b.kind === "equation" ? { appearance: resolveMathAppearance(b, detached), mathStyle: undefined } : {}),
+      ...(detached && b.kind === "text" ? {
+        formatting: {
+          version: 1 as const,
+          ...(format?.marks ? { marks: format.marks } : {}),
+          paragraphs: paragraphsOf(b.text).map(({ index }) => {
+            const p = paragraphs?.get(index);
+            return { index, ...(p?.list ? { list: p.list } : {}), local: resolveParagraph(b.style, p, detached) };
+          }),
+        },
+      } : {}),
       ...(b.links ? {
         links: b.links.map((link) => {
           const destination = link.destination;

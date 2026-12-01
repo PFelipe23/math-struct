@@ -10,6 +10,7 @@ import {
   type PrintRect,
 } from "../core/printPlan";
 import { PrintMath } from "./MathView";
+import { baseMath, contrastRatio, paragraphsOf, resolveMathAppearance, resolveParagraph } from "../core/textFormat";
 import { Paper, RegionLayer } from "./Paper";
 import { PrintDiagnostics } from "./PrintDiagnostics";
 import { measureRegions, type Position } from "./layout";
@@ -140,6 +141,7 @@ export function PrintOutput({
         className="measurement-regions"
         origin={{ x: 0, y: 0 }}
         blocks={layout.blocks}
+        styles={doc.styles}
         results={results}
       />
     </div>
@@ -155,6 +157,17 @@ export function PrintOutput({
   const chosen = printNumbers(range, total);
   const worksheetPages = chosen.filter((page) => page <= tiles.length);
   const activeTile = tiles[active - 1];
+  const emitted = new Set(worksheetPages.flatMap((n) => tiles[n - 1].ids));
+  const lowContrast = open && report.blocks.filter((block) => {
+    if (!emitted.has(block.id) || (!doc.styles && !block.decoration)) return false;
+    const color = block.decoration?.background ?? doc.styles?.background ?? "#ffffff";
+    if (block.kind === "equation")
+      return contrastRatio(resolveMathAppearance(block, doc.styles)?.color ?? baseMath.color, color) < 4.5;
+    if (block.kind !== "text") return false;
+    const format = new Map(block.formatting?.paragraphs?.map((p) => [p.index, p]));
+    return paragraphsOf(block.text).some((p) => p.text.trim() &&
+      contrastRatio(resolveParagraph(block.style, format.get(p.index), doc.styles).color, color) < 4.5);
+  }) || [];
   const warnings =
     measured?.filter((b) => {
       if (
@@ -299,6 +312,10 @@ export function PrintOutput({
           {scratchCount > 0 && (
             <p>Regiões omitidas como rascunho: {scratchCount}</p>
           )}
+          {lowContrast.length > 0 && <p className="hint">
+            Contraste abaixo de 4,5:1 em {lowContrast.length} {lowContrast.length === 1 ? "região" : "regiões"} de texto ou equação.
+            Confira as cores na prévia.
+          </p>}
           {measured && ((!error && worksheetPages.length > 0) || plan.empty) && (
             <PrintDiagnostics
               key={JSON.stringify([custom, area, fit, range])}

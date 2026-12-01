@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowUpRight, Link, MapPin, TriangleAlert, X } from "lucide-react";
 import { LINE_BREAK, noteText, uid, type Block, type Note } from "../core/model";
+import { paragraphsOf, resolveParagraph, type Emphasis, type WorksheetStyles } from "../core/textFormat";
 import {
   MAX_ANCHOR_NAME, MAX_LINK_DESTINATION, MAX_LINK_LABEL, MAX_LINKS_PER_REGION,
   inlineLinks, replacementFileName, validInlineText, webDestination, worksheetLinkPath,
@@ -11,12 +12,13 @@ export type LinkStatus = { target: string; broken?: string };
 export type LinkStatusFor = (region: Block, link: NavigationLink) => LinkStatus;
 export type LinkAction = (regionId: string, linkId: string) => void;
 
-export function LinkButton({ block, link, status, onFollow, inline }: {
+export function LinkButton({ block, link, status, onFollow, inline, children }: {
   block: Block;
   link: NavigationLink;
   status: LinkStatus;
   onFollow: LinkAction;
   inline?: boolean;
+  children?: ReactNode;
 }) {
   const text = inline ? link.inlineText! : link.label;
   return <button type="button"
@@ -27,38 +29,93 @@ export function LinkButton({ block, link, status, onFollow, inline }: {
     onClick={(e) => { e.stopPropagation(); onFollow(block.id, link.id); }}
   >
     {!inline && <ArrowUpRight size={14} aria-hidden="true" />}
-    <span>{text}</span>
+    <span>{children ?? text}</span>
     {status.broken && inline && <TriangleAlert className="note-link-warning" size={12} aria-hidden="true" />}
     {status.broken && !inline && <small>Vínculo rompido</small>}
   </button>;
 }
 
-export function NoteContent({ block, placed, lookup, onFollow }: {
+export function NoteContent({ block, placed = [], lookup, onFollow, styles }: {
   block: Note;
-  placed: ReturnType<typeof inlineLinks>;
+  placed?: ReturnType<typeof inlineLinks>;
   lookup?: LinkStatusFor;
   onFollow?: LinkAction;
+  styles?: WorksheetStyles;
 }) {
-  let offset = 0;
-  return noteText(block.text).split("\n").map((part, i) => {
-    const Tag = block.style === "heading" ? "h2" : "p";
-    const here = placed.filter((range) => range.start >= offset && range.end <= offset + part.length);
+  const text = noteText(block.text);
+  const options = new Map(block.formatting?.paragraphs?.map((p) => [p.index, p]));
+  const marks = block.formatting?.marks ?? [];
+  function run(start: number, end: number, underline: boolean, mark?: Emphasis) {
+    const plain = text.slice(start, end).replaceAll(LINE_BREAK, "\n");
+    if (!mark) return underline ? <span className="note-run" key={start}>{plain}</span> : plain;
+    let node: ReactNode = plain;
+    if (mark.bold) node = <strong>{node}</strong>;
+    if (mark.italic) node = <em>{node}</em>;
+    if (mark.underline) node = <u>{node}</u>;
+    return <span className="note-run" key={start} style={{
+      fontWeight: mark.bold === false ? "normal" : undefined,
+      fontStyle: mark.italic === false ? "normal" : undefined,
+      // The parent uses a CSS custom property for underlining to allow a local override.
+      "--text-underline": mark.underline === false ? "none" : undefined,
+    } as CSSProperties}>{node}</span>;
+  }
+  function slice(start: number, end: number, underline: boolean) {
     const nodes: ReactNode[] = [];
-    let cursor = 0;
+    let next = start;
+    for (const mark of marks) {
+      if (mark.end <= start) continue;
+      if (mark.start >= end) break;
+      const from = Math.max(mark.start, start), to = Math.min(mark.end, end);
+      if (from > next) nodes.push(run(next, from, underline));
+      nodes.push(run(from, to, underline, mark));
+      next = to;
+    }
+    if (next < end) nodes.push(run(next, end, underline));
+    return nodes;
+  }
+  const rows = paragraphsOf(text).map((part) => {
+    const format = options.get(part.index);
+    const appearance = resolveParagraph(block.style, format, styles);
+    const Tag = format?.list ? "li" : appearance.role === "heading" ? "h2" : appearance.role === "subheading" ? "h3" : "p";
+    const here = placed.filter((range) => range.start >= part.start && range.end <= part.end);
+    const nodes: ReactNode[] = [];
+    let cursor = part.start;
     if (lookup && onFollow)
       for (const range of here) {
-        nodes.push(part.slice(cursor, range.start - offset).replaceAll(LINE_BREAK, "\n"));
+        nodes.push(...slice(cursor, range.start, appearance.underline));
         nodes.push(<LinkButton key={range.link.id} block={block} link={range.link} inline
-          status={lookup(block, range.link)} onFollow={onFollow} />);
-        cursor = range.end - offset;
+          status={lookup(block, range.link)} onFollow={onFollow}>{slice(range.start, range.end, appearance.underline)}</LinkButton>);
+        cursor = range.end;
       }
-    nodes.push(part.slice(cursor).replaceAll(LINE_BREAK, "\n"));
-    offset += part.length + 1;
-    return <Tag key={i} data-paragraph>
+    nodes.push(...slice(cursor, part.end, appearance.underline));
+    const node = <Tag key={part.index} data-paragraph data-text-start={part.start} style={{
+      fontFamily: appearance.font === "serif" ? "MathStructSerif, Georgia, serif"
+        : appearance.font === "mono" ? "ui-monospace, monospace" : "var(--text-font, Inter Variable, sans-serif)",
+      fontWeight: appearance.bold ? (appearance.role === "body" ? 700 : 600) : 400,
+      fontStyle: appearance.italic ? "italic" : "normal",
+      "--text-underline": appearance.underline ? "underline" : "none",
+      textAlign: appearance.align,
+      fontSize: appearance.size,
+      lineHeight: appearance.role === "body" ? 1.6 : 1.3,
+      color: appearance.color,
+      paddingInlineStart: appearance.indent,
+      tabSize: appearance.tabSize,
+    } as CSSProperties}>
       {nodes}
-      {(!part || part.endsWith(LINE_BREAK)) && <br />}
+      {(!part.text || part.text.endsWith(LINE_BREAK)) && <br />}
     </Tag>;
+    return { list: format?.list, node };
   });
+  const result: ReactNode[] = [];
+  for (let i = 0; i < rows.length;) {
+    const first = rows[i];
+    if (!first.list) { result.push(first.node); i++; continue; }
+    const items = [first.node], start = i++;
+    while (i < rows.length && rows[i].list === first.list) items.push(rows[i++].node);
+    const List = first.list === "bullet" ? "ul" : "ol";
+    result.push(<List key={`list-${start}`} className="note-list">{items}</List>);
+  }
+  return result;
 }
 
 export function NavigationInspector({ block, blocks, status, onAnchor, onEdit, onRemove }: {

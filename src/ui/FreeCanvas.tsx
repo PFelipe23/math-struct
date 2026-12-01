@@ -87,7 +87,7 @@ export function FreeCanvas({
     const regions = blocks.map((block) => {
       byId.set(block.id, block);
       const right = block.x + block.w,
-        bottom = block.y + blockHeight(block);
+        bottom = block.y + blockHeight(block, actions.styles);
       bounds.left = Math.min(bounds.left, block.x);
       bounds.top = Math.min(bounds.top, block.y);
       bounds.right = Math.max(bounds.right, right);
@@ -95,7 +95,7 @@ export function FreeCanvas({
       return { block, right, bottom };
     });
     return { bounds, regions, byId };
-  }, [blocks]);
+  }, [blocks, actions.styles]);
   const left = origin.x + view.x / scale,
     top = origin.y + view.y / scale;
   const right = left + view.w / scale,
@@ -210,7 +210,7 @@ export function FreeCanvas({
     const height =
       el && !el.classList.contains("overview-region")
         ? el.offsetHeight
-        : blockHeight(b);
+        : blockHeight(b, actions.styles);
     return { x: b.x + b.w / 2, y: b.y + height / 2 };
   }
   function zoom(command: ZoomCommand, pointer?: Point, overviewId?: string) {
@@ -555,14 +555,14 @@ export function FreeCanvas({
       >
         <div
           className={"free-surface" + (actions.grid ? " grid" : "")}
-          style={
-            actions.grid
-              ? {
+          style={{
+            backgroundColor: actions.styles?.background,
+            ...(actions.grid ? {
                   backgroundSize: `${pitch}px ${pitch}px`,
                   backgroundPosition: `${-(origin.x % gridStep) * scale - pitch / 2}px ${-(origin.y % gridStep) * scale - pitch / 2}px`,
                 }
-              : undefined
-          }
+              : {}),
+          }}
         >
           <RegionLayer
             {...actions}

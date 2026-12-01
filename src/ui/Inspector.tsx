@@ -22,6 +22,7 @@ import { PLOT_EVALUATION_LIMIT } from "../core/plotSampling";
 import { RootReportView } from "./RootReport";
 import { LinearSystemReportView } from "./LinearSystemReport";
 import { NavigationInspector, type LinkStatusFor } from "./NavigationLinks";
+import { baseMath, mathStyles, resolveMathAppearance, type RegionDecoration } from "../core/textFormat";
 import {
   expressionOperand,
   isVerificationOperator,
@@ -153,6 +154,7 @@ export function Inspector({
   onLinkRemove,
 }: Props) {
   const outputUnits = useId();
+  const mathLook = b?.kind === "equation" ? { ...baseMath, ...resolveMathAppearance(b, doc.styles) } : baseMath;
   const registry = resolveUnits(doc.customUnits);
   const [investigation, setInvestigation] = useState("");
   const r = b && !pendingEquation ? results.get(b.id) : undefined;
@@ -338,10 +340,18 @@ export function Inspector({
               <details className="math-appearance">
                 <summary>Apresentação matemática</summary>
                 <label className="field">
+                  Estilo de matemática
+                  <select value={b.mathStyle ?? ""} onChange={(e) => update({ mathStyle: e.target.value || undefined })}>
+                    <option value="">Padrão da memória</option>
+                    {mathStyles(doc.styles).map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
+                  </select>
+                </label>
+                <p className="hint">Os ajustes abaixo sobrescrevem o estilo nesta fórmula.</p>
+                <label className="field">
                   Fonte matemática
                   <select
                     aria-label="Fonte matemática"
-                    value={b.appearance?.font ?? "serif"}
+                    value={mathLook.font}
                     onChange={(e) =>
                       update({
                         appearance: {
@@ -361,7 +371,7 @@ export function Inspector({
                     type="number"
                     min="10"
                     max="48"
-                    value={b.appearance?.size ?? 19}
+                    value={mathLook.size}
                     onChange={(e) => {
                       const size = e.target.valueAsNumber;
                       if (Number.isFinite(size) && size >= 10 && size <= 48)
@@ -376,7 +386,7 @@ export function Inspector({
                   Cor da fórmula
                   <input
                     type="color"
-                    value={b.appearance?.color ?? "#1e2b40"}
+                    value={mathLook.color}
                     onChange={(e) =>
                       update(
                         {
@@ -393,7 +403,7 @@ export function Inspector({
                 <label className="switch">
                   <input
                     type="checkbox"
-                    checked={b.appearance?.bold ?? false}
+                    checked={mathLook.bold}
                     onChange={(e) =>
                       update({
                         appearance: { ...b.appearance, bold: e.target.checked },
@@ -402,6 +412,7 @@ export function Inspector({
                   />
                   <span>Negrito na fórmula</span>
                 </label>
+                {b.appearance && <button type="button" className="outline" onClick={() => update({ appearance: undefined })}>Herdar aparência do estilo</button>}
               </details>
               <label className="switch">
                 <input
@@ -704,6 +715,23 @@ export function Inspector({
             onAnchor={(name) => onAnchor(b.id, name)}
             onEdit={(id) => onLinkEdit(b.id, id)}
             onRemove={(id) => onLinkRemove(b.id, id)} />
+          <details className="region-decoration">
+            <summary>Borda e fundo da região</summary>
+            {([["border", "Borda", "#8275b5"], ["background", "Fundo", "#fff6dd"]] as const)
+              .map(([key, title, initial]) => {
+                const current = b.decoration?.[key];
+                const set = (value?: string) => {
+                  const decoration: RegionDecoration = { ...b.decoration, [key]: value };
+                  update({ decoration: decoration.border || decoration.background ? decoration : undefined });
+                };
+                return <div key={key}>
+                  <label className="switch"><input type="checkbox" checked={!!current}
+                    onChange={(e) => set(e.target.checked ? initial : undefined)} />{title} na região</label>
+                  {current && <label className="field">Cor {key === "border" ? "da borda" : "do fundo da região"}
+                    <input type="color" value={current} onChange={(e) => set(e.target.value)} /></label>}
+                </div>;
+              })}
+          </details>
           <details className="geometry">
             <summary>Posição e tamanho</summary>
             <div className="two-fields">
