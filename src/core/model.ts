@@ -57,6 +57,37 @@ export interface Note extends Base {
   style: "body" | "heading";
   formatting?: NoteFormat;
 }
+export const MAX_PLOT_SERIES = 8;
+export const PLOT_LINES = ["solid", "dash", "dot", "none"] as const;
+export const PLOT_MARKERS = [
+  "none",
+  "circle",
+  "square",
+  "triangle",
+  "diamond",
+] as const;
+export type PlotLine = (typeof PLOT_LINES)[number];
+export type PlotMarker = (typeof PLOT_MARKERS)[number];
+
+interface SeriesAppearance {
+  id: string;
+  name: string;
+  line: PlotLine;
+  marker: PlotMarker;
+  visible: boolean;
+}
+export type PlotSeries = SeriesAppearance &
+  (
+    | {
+        source: "function";
+        expression: string;
+        variable: string;
+        start: string;
+        end: string;
+      }
+    | { source: "vectors"; x: string; y: string }
+    | { source: "columns"; xColumn: string; yColumn: string }
+  );
 export interface Plot extends Base {
   kind: "plot";
   expression: string;
@@ -65,7 +96,9 @@ export interface Plot extends Base {
   end: string;
   xUnit: string;
   yUnit: string;
+  series?: PlotSeries[];
 }
+
 export interface Figure extends Base {
   kind: "image";
   src: string;
@@ -120,6 +153,55 @@ export interface Worksheet {
   print: PrintSettings & { breaks: PageBreak[] };
 }
 export const uid = () => crypto.randomUUID();
+export function plotSeries(plot: Plot): PlotSeries[] {
+  return (
+    plot.series ?? [
+      {
+        id: plot.id,
+        name: "Série 1",
+        source: "function",
+        line: "solid",
+        marker: "none",
+        visible: true,
+        expression: plot.expression,
+        variable: plot.variable,
+        start: plot.start,
+        end: plot.end,
+      },
+    ]
+  );
+}
+
+export function createPlotSeries(
+  source: PlotSeries["source"],
+  index: number,
+  plot: Plot,
+): PlotSeries {
+  const base = {
+    id: uid(),
+    name: "Série " + (index + 1),
+    visible: true,
+  };
+  const markers = ["circle", "square", "triangle", "diamond"] as const;
+  const marker = markers[index % markers.length];
+  if (source === "columns")
+    return { ...base, source, line: "none", marker, xColumn: "", yColumn: "" };
+  if (source === "vectors")
+    return { ...base, source, line: "none", marker, x: "", y: "[5; 8; 13]" };
+  const reference =
+    plot.series?.find((entry) => entry.source === "function") ?? plot;
+  return {
+    ...base,
+    source,
+    line: PLOT_LINES[index % 3],
+    marker: index < 3 ? "none" : marker,
+    expression: reference.expression,
+    variable: reference.variable,
+    start: reference.start,
+    end: reference.end,
+  };
+}
+
 export function createTableColumn(index: number): TableColumn {
   return { id: "col" + uid().replaceAll("-", ""), title: "Coluna " + (index + 1), unit: "" };
 }
@@ -205,7 +287,7 @@ export function noteText(text: string) {
   return normalizeText(text);
 }
 function contentHeight(b: Block, styles?: WorksheetStyles) {
-  if (b.kind === "plot") return 212;
+  if (b.kind === "plot") return 212 + (b.series?.length ?? 0) * 35;
   if (b.kind === "image") return b.height + (b.label ? 23 : 0);
   if (b.kind === "text") {
     const text = noteText(b.text);

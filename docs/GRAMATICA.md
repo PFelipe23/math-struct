@@ -165,6 +165,20 @@ O motor apresenta os valores compatíveis na unidade de R e usa os valores inter
 
 Os atalhos **Ir à origem** na região levam à equação ou tabela consultada. Na impressão, o critério, os valores, os nomes e expressões de origem e a conclusão aparecem por escrito. Quando uma origem é rascunho, sua identificação aparece, mas a região de origem continua omitida do PDF.
 
+## Sobrepor séries no gráfico XY
+
+Selecione o gráfico e use **Adicionar série** no inspetor. Cada série tem nome, linha, marcador e controle de visibilidade. A legenda identifica as séries e informa o número de pares usados. O inspetor também mostra o domínio e as unidades de cada série.
+
+| Origem | Como informar os dados |
+|---|---|
+| Função | Informe a expressão, a variável horizontal e os limites do domínio. A curva usa amostragem adaptativa. |
+| Vetores | Informe as ordenadas e, opcionalmente, as abscissas com o mesmo comprimento. Com as abscissas vazias, `[5; 8; 13]` traça `(1, 5)`, `(2, 8)` e `(3, 13)` na base 1. |
+| Colunas da tabela | Selecione as colunas X e Y de tabelas de entrada. As alterações de valores recalculam o gráfico, e os títulos podem mudar com o vínculo preservado. |
+
+As unidades X e Y do gráfico valem para todas as séries. Deixe uma unidade em branco para usar a escala da primeira série válida e visível naquele eixo. Uma função definida de `0 mm` a `4 mm`, outra de `0 cm` a `0,4 cm` e uma coluna em `cm` compartilham as posições físicas quando o eixo X está em `mm`. Uma série com segundos no eixo de comprimento recebe um diagnóstico próprio. O domínio do gráfico cobre as séries visíveis e válidas.
+
+Linhas contínuas, tracejadas ou pontilhadas e formas de marcador identificam as séries mesmo em preto e branco. A legenda acompanha o gráfico na impressão. Cada gráfico admite até oito séries.
+
 ## Amostragem de curvas no gráfico XY
 
 O eixo horizontal mantém o domínio configurado, inclusive onde a expressão fica indefinida. O motor começa com uma malha uniforme de 81 pontos, incluindo os extremos. Agrupa essa malha em 20 intervalos e usa três pontos internos de cada intervalo para conferir a reta que ligaria seus extremos. Pontos coincidentes por arredondamento não são avaliados novamente.

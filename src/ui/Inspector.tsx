@@ -16,8 +16,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { ordered, type Block, type IndexBase, type Sheet, type Worksheet } from "../core/model";
-import type { Result } from "../core/engine";
+import {
+  createPlotSeries, MAX_PLOT_SERIES, ordered, plotSeries,
+  type Block, type IndexBase, type Plot, type PlotSeries, type Sheet, type Worksheet,
+} from "../core/model";
+import { numberText, type Result } from "../core/engine";
 import { PLOT_EVALUATION_LIMIT } from "../core/plotSampling";
 import { RootReportView } from "./RootReport";
 import { LinearSystemReportView } from "./LinearSystemReport";
@@ -71,6 +74,287 @@ function Field({
     </label>
   );
 }
+function PlotSettings({
+  plot,
+  doc,
+  result,
+  update,
+}: {
+  plot: Plot;
+  doc: Worksheet;
+  result?: Result;
+  update: (patch: Partial<Block>, key?: string) => void;
+}) {
+  const series = plotSeries(plot);
+  const tables = ordered(
+    doc.blocks.filter((block) => block.kind === "table"),
+  ).filter((block) => block.mode === "input");
+  function replace(index: number, entry: PlotSeries, key?: string) {
+    update(
+      { series: series.map((current, i) => (i === index ? entry : current)) },
+      key ? entry.id + "-" + key : undefined,
+    );
+  }
+  function columnOptions(current: string) {
+    return (
+      <>
+        <option value="">Selecionar coluna</option>
+        {current &&
+          !tables.some((table) =>
+            table.columns.some(({ id }) => id === current),
+          ) && (
+            <option value={current} disabled>
+              Coluna indisponível
+            </option>
+          )}
+        {tables.map((table) => (
+          <optgroup key={table.id} label={table.label || "Tabela de dados"}>
+            {table.columns.map((column, i) => (
+              <option key={column.id} value={column.id}>
+                {column.title || "Coluna " + (i + 1)}
+                {column.unit ? " (" + column.unit + ")" : ""}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="two-fields">
+        <Field
+          label="Unidade X"
+          value={plot.xUnit}
+          onChange={(xUnit) => update({ xUnit }, "xUnit")}
+          max={100}
+        />
+        <Field
+          label="Unidade Y"
+          value={plot.yUnit}
+          onChange={(yUnit) => update({ yUnit }, "yUnit")}
+          max={100}
+        />
+      </div>
+      {series.map((entry, index) => {
+        const evaluated = result?.plotSeries?.[index];
+        const curve =
+          evaluated?.curve ?? (!plot.series ? result?.plot : undefined);
+        const name = entry.name || "Série " + (index + 1);
+        return (
+          <fieldset className="plot-series-settings" key={entry.id}>
+            <legend>{name}</legend>
+            <Field
+              label="Nome da série"
+              value={entry.name}
+              max={80}
+              onChange={(name) => replace(index, { ...entry, name }, "name")}
+            />
+            <label className="field">
+              Origem da série
+              <select
+                value={entry.source}
+                onChange={(e) => {
+                  const fresh = createPlotSeries(
+                    e.target.value as PlotSeries["source"],
+                    index,
+                    plot,
+                  );
+                  replace(index, {
+                    ...fresh,
+                    id: entry.id,
+                    name: entry.name,
+                    visible: entry.visible,
+                  });
+                }}
+              >
+                <option value="function">Função</option>
+                <option value="vectors">Vetores</option>
+                <option value="columns">Colunas da tabela</option>
+              </select>
+            </label>
+            {entry.source === "function" && (
+              <>
+                {(
+                  [
+                    ["expression", "Função do gráfico"],
+                    ["variable", "Variável horizontal"],
+                    ["start", "Início"],
+                    ["end", "Fim"],
+                  ] as const
+                ).map(([field, label]) => (
+                  <Field
+                    key={field}
+                    label={label}
+                    value={entry[field]}
+                    mono
+                    max={field === "variable" ? 64 : undefined}
+                    onChange={(value) =>
+                      plot.series
+                        ? replace(index, { ...entry, [field]: value }, field)
+                        : update({ [field]: value }, field)
+                    }
+                  />
+                ))}
+              </>
+            )}
+            {entry.source === "vectors" && (
+              <>
+                <Field
+                  label="Abscissas (opcional)"
+                  value={entry.x}
+                  mono
+                  onChange={(x) => replace(index, { ...entry, x }, "x")}
+                />
+                <Field
+                  label="Ordenadas"
+                  value={entry.y}
+                  mono
+                  onChange={(y) => replace(index, { ...entry, y }, "y")}
+                />
+                <p className="hint">
+                  Com abscissas vazias, o eixo X usa os índices do vetor.
+                </p>
+              </>
+            )}
+            {entry.source === "columns" && (
+              <>
+                <label className="field">
+                  Coluna X
+                  <select
+                    value={entry.xColumn}
+                    onChange={(e) =>
+                      replace(index, { ...entry, xColumn: e.target.value })
+                    }
+                  >
+                    {columnOptions(entry.xColumn)}
+                  </select>
+                </label>
+                <label className="field">
+                  Coluna Y
+                  <select
+                    value={entry.yColumn}
+                    onChange={(e) =>
+                      replace(index, { ...entry, yColumn: e.target.value })
+                    }
+                  >
+                    {columnOptions(entry.yColumn)}
+                  </select>
+                </label>
+              </>
+            )}
+            <div className="two-fields">
+              <label className="field">
+                Linha
+                <select
+                  value={entry.line}
+                  onChange={(e) => {
+                    const line = e.target.value as PlotSeries["line"];
+                    const marker =
+                      line === "none" && entry.marker === "none"
+                        ? "circle"
+                        : entry.marker;
+                    replace(index, { ...entry, line, marker });
+                  }}
+                >
+                  <option value="solid">Contínua</option>
+                  <option value="dash">Tracejada</option>
+                  <option value="dot">Pontilhada</option>
+                  <option value="none">Sem linha</option>
+                </select>
+              </label>
+              <label className="field">
+                Marcador
+                <select
+                  value={entry.marker}
+                  onChange={(e) => {
+                    const marker = e.target.value as PlotSeries["marker"];
+                    const line =
+                      marker === "none" && entry.line === "none"
+                        ? "solid"
+                        : entry.line;
+                    replace(index, { ...entry, line, marker });
+                  }}
+                >
+                  <option value="none">Sem marcador</option>
+                  <option value="circle">Círculo</option>
+                  <option value="square">Quadrado</option>
+                  <option value="triangle">Triângulo</option>
+                  <option value="diamond">Losango</option>
+                </select>
+              </label>
+            </div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={entry.visible}
+                onChange={(e) =>
+                  replace(index, { ...entry, visible: e.target.checked })
+                }
+              />
+              Série visível
+            </label>
+            {curve && (
+              <>
+                <p className="hint">
+                  Domínio X de {numberText(curve.domain[0])} a{" "}
+                  {numberText(curve.domain[1])}{" "}
+                  {curve.xUnit || "(adimensional)"} · {curve.pairs} pares
+                  {curve.yUnit && " em " + curve.yUnit}
+                </p>
+                {entry.source === "function" && (
+                  <p className="hint">
+                    {curve.evaluations} avaliações de até{" "}
+                    {PLOT_EVALUATION_LIMIT} por série.
+                  </p>
+                )}
+                {curve.limited && (
+                  <p className="hint">
+                    Limite de amostragem atingido. O gráfico mostra os trechos
+                    verificados.
+                  </p>
+                )}
+              </>
+            )}
+            {evaluated?.error && (
+              <p className="error" role="status">
+                {evaluated.error}
+              </p>
+            )}
+            {series.length > 1 && (
+              <button
+                className="outline"
+                type="button"
+                onClick={() =>
+                  update({ series: series.filter((_, i) => i !== index) })
+                }
+              >
+                Remover série
+              </button>
+            )}
+          </fieldset>
+        );
+      })}
+      <button
+        className="outline wide"
+        type="button"
+        disabled={series.length >= MAX_PLOT_SERIES}
+        onClick={() =>
+          update({
+            series: [
+              ...series,
+              createPlotSeries("function", series.length, plot),
+            ],
+          })
+        }
+      >
+        <Plus size={14} /> Adicionar série
+      </button>
+      {!plot.series && result?.error && <p className="error">{result.error}</p>}
+    </>
+  );
+}
+
 function RegionWidth({
   width,
   onChange,
@@ -487,58 +771,7 @@ export function Inspector({
               </label>
             </>
           )}
-          {b.kind === "plot" && (
-            <>
-              <Field
-                label="Função do gráfico"
-                value={b.expression}
-                onChange={(v) => input("expression", v)}
-                mono
-              />
-              <Field
-                label="Variável horizontal"
-                value={b.variable}
-                onChange={(v) => input("variable", v)}
-                mono
-                max={64}
-              />
-              <div className="two-fields">
-                <Field
-                  label="Início"
-                  value={b.start}
-                  onChange={(v) => input("start", v)}
-                  mono
-                />
-                <Field
-                  label="Fim"
-                  value={b.end}
-                  onChange={(v) => input("end", v)}
-                  mono
-                />
-              </div>
-              <div className="two-fields">
-                <Field
-                  label="Unidade X"
-                  value={b.xUnit}
-                  onChange={(v) => input("xUnit", v)}
-                  max={100}
-                />
-                <Field
-                  label="Unidade Y"
-                  value={b.yUnit}
-                  onChange={(v) => input("yUnit", v)}
-                  max={100}
-                />
-              </div>
-              {r?.plot && (
-                <>
-                  <p className="hint">{r.plot.evaluations} avaliações de até {PLOT_EVALUATION_LIMIT} por série.</p>
-                  {r.plot.limited && <p className="hint">Limite de amostragem atingido. O gráfico mostra os trechos verificados.</p>}
-                </>
-              )}
-              {r?.error && <p className="error">{r.error}</p>}
-            </>
-          )}
+          {b.kind === "plot" && <PlotSettings plot={b} doc={doc} result={r} update={update} />}
           {b.kind === "image" && (
             <>
               <button className="outline wide" onClick={onImage}>

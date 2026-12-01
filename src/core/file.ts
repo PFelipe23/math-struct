@@ -27,12 +27,16 @@ import {
   FORMAT_VERSION,
   MAX_BLOCKS,
   MAX_PAGES,
+  MAX_PLOT_SERIES,
+  PLOT_LINES,
+  PLOT_MARKERS,
   PAGE_HEIGHT,
   uid,
   validPageStarts,
   type Block,
   type MathAppearance,
   type PageBreak,
+  type PlotSeries,
   type Worksheet,
 } from "./model";
 
@@ -281,6 +285,54 @@ function readModelInfo(value: unknown): ModelInfo {
   };
 }
 
+function readPlotSeries(raw: unknown) {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_PLOT_SERIES)
+    throw new Error(`Informe de 1 a ${MAX_PLOT_SERIES} séries por gráfico.`);
+  const ids = new Set<string>();
+  return raw.map((value): PlotSeries => {
+    const s = obj(value);
+    const line = PLOT_LINES.find((line) => line === s.line);
+    const marker = PLOT_MARKERS.find((marker) => marker === s.marker);
+    if (
+      !line ||
+      !marker ||
+      (line === "none" && marker === "none") ||
+      typeof s.visible !== "boolean"
+    )
+      throw new Error("Estilo ou visibilidade inválidos na série.");
+    const base = {
+      id: uniqueId(s.id, ids),
+      name: str(s.name, 80),
+      line,
+      marker,
+      visible: s.visible,
+    };
+    if (s.source === "function")
+      return {
+        ...base,
+        source: s.source,
+        expression: str(s.expression),
+        variable: str(s.variable, 64),
+        start: str(s.start),
+        end: str(s.end),
+      };
+    if (s.source === "vectors")
+      return { ...base, source: s.source, x: str(s.x), y: str(s.y) };
+    if (s.source === "columns") {
+      const xColumn = str(s.xColumn, 100),
+        yColumn = str(s.yColumn, 100);
+      if (
+        [xColumn, yColumn].some(
+          (column) => column && !tableColumnIdentifier.test(column),
+        )
+      )
+        throw new Error("Identificador de coluna inválido na série.");
+      return { ...base, source: s.source, xColumn, yColumn };
+    }
+    throw new Error("Origem da série do gráfico desconhecida.");
+  });
+}
+
 function readBlock(
   raw: unknown,
   ids: Set<string>,
@@ -352,6 +404,7 @@ function readBlock(
         end: str(b.end),
         xUnit: str(b.xUnit, 100),
         yUnit: str(b.yUnit, 100),
+        ...(b.series === undefined ? {} : { series: readPlotSeries(b.series) }),
       };
     case "image": {
       const src = str(b.src, 6 * 1024 * 1024);

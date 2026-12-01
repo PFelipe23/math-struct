@@ -1828,3 +1828,28 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
 .draft-warning span { flex: 1; min-width: 200px; }
 @media print { .draft-warning, .draft-recovery { display: none !important; } }
 .draft-revisions label span { min-width: 0; overflow-wrap: anywhere; }
+
+.plot-legend {
+  display: grid;
+  gap: 4px;
+  margin: 7px 4px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+}
+.plot-legend li { display: flex; align-items: baseline; gap: 8px; }
+.plot-legend svg { flex: 0 0 32px; width: 32px; height: 12px; align-self: center; }
+.plot-legend strong, .plot-legend small { overflow-wrap: anywhere; }
+.plot-legend small { margin-inline-start: 8px; color: #525b70; font-size: inherit; }
+.plot-series-settings {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 8px;
+  margin: 8px 0;
+  min-width: 0;
+}
+.plot-series-settings legend { font-weight: 600; overflow-wrap: anywhere; }
+.plot-series-settings button { margin-top: 6px; }
+@media print {
+  .plot-ink { color: #222 !important; }
+}

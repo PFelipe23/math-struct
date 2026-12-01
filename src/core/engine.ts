@@ -14,8 +14,8 @@ import {
   thermalValue,
   type Temperature,
 } from "./temperature";
-import type { Block, DataTable, Equation, IndexBase, Plot, Verification, Worksheet } from "./model";
-import { DEFAULT_INDEX_BASE, ordered } from "./model";
+import type { Block, DataTable, Equation, IndexBase, Plot, PlotSeries, Verification, Worksheet } from "./model";
+import { DEFAULT_INDEX_BASE, ordered, plotSeries } from "./model";
 import { speakFormula, speakUnit } from "./mathSpeech";
 import { verificationSymbols, type VerificationReport, type VerificationSide } from "./verification";
 import { adaptiveSamples } from "./plotSampling";
@@ -235,12 +235,19 @@ export interface Result extends DefinitionReferences {
   unresolved?: { symbol: string; regionId: string; definitionId?: string };
   diagnostic?: DiagnosticStep;
   plot?: Curve;
+  plotSeries?: EvaluatedSeries[];
   table?: TableData;
   verification?: VerificationReport;
+}
+export interface EvaluatedSeries {
+  configuration: PlotSeries;
+  curve?: Curve;
+  error?: string;
 }
 export interface Curve {
   domain: readonly [number, number];
   evaluations: number;
+  pairs: number;
   limited: boolean;
   points: (readonly [number, number] | null)[];
   branches?: (readonly BranchChoice[] | null)[];
@@ -1770,6 +1777,164 @@ export function visibleGlobals(
   }
   return suggestions;
 }
+interface PlotAxis {
+  unit: string;
+  reference?: Quantity;
+}
+
+function axisCoordinate(
+  value: Quantity,
+  axis: PlotAxis,
+  label: "X" | "Y",
+  units?: UnitRegistry,
+  outsideRange: "error" | "gap" = "error",
+) {
+  if (
+    axis.reference !== undefined &&
+    !compatibleQuantity(axis.reference, value)
+  )
+    throw new Error(
+      `Eixo ${label}. A grandeza tem dimensão incompatível com as demais grandezas do eixo.`,
+    );
+  try {
+    const display = measure(value, axis.unit, units);
+    if (!Number.isFinite(display.n)) {
+      if (outsideRange === "gap") return display.n;
+      throw new Error("O valor ultrapassa a faixa numérica.");
+    }
+    axis.reference ??= value;
+    axis.unit = display.u;
+    return display.n;
+  } catch (error) {
+    throw new Error(`Eixo ${label}. ${message(error)}`);
+  }
+}
+
+function evaluatePlotSeries(
+  series: PlotSeries,
+  regionId: string,
+  scope: Scope,
+  indexBase: IndexBase,
+  result: Result,
+  xAxis: PlotAxis,
+  yAxis: PlotAxis,
+): Curve {
+  const budget = { left: 125000 };
+  const evaluate = (
+    root: MathNode,
+    bindings: Scope,
+    branches?: BranchChoice[],
+  ) =>
+    visit(root, bindings, result, budget, indexBase, {
+      regionId,
+      root,
+      branches,
+    });
+  const parse = (expression: string) => tree(expression, scope.units?.names);
+  const convertX = (value: Quantity) =>
+    axisCoordinate(value, xAxis, "X", scope.units);
+  const convertY = (value: Quantity) =>
+    axisCoordinate(value, yAxis, "Y", scope.units);
+  if (series.source !== "function") {
+    const columns = series.source === "columns";
+    const vector = (value: Value, label: string) => {
+      const elements = columnElements(value);
+      if (!elements?.length)
+        throw new Error(
+          `Informe ${label} como vetor ou matriz de uma coluna com pelo menos um valor.`,
+        );
+      return elements;
+    };
+    if (columns && (!series.xColumn || !series.yColumn))
+      throw new Error("Selecione uma coluna para cada eixo.");
+    const ys = vector(
+      columns
+        ? readColumn(series.yColumn, scope, result)
+        : evaluate(parse(series.y), scope),
+      "as ordenadas",
+    );
+    const xs = columns
+      ? vector(readColumn(series.xColumn, scope, result), "as abscissas")
+      : series.x.trim()
+        ? vector(evaluate(parse(series.x), scope), "as abscissas")
+        : ys.map((_, i) => i + indexBase);
+    if (xs.length !== ys.length)
+      throw new Error(
+        `Os vetores precisam ter o mesmo comprimento. Eixo X com ${xs.length} valores e eixo Y com ${ys.length}.`,
+      );
+    const points = xs.map((x, i) => [convertX(x), convertY(ys[i])] as const);
+    const horizontal = points.map(([x]) => x);
+    return {
+      points,
+      domain: [Math.min(...horizontal), Math.max(...horizontal)],
+      pairs: points.length,
+      evaluations: 0,
+      limited: false,
+      xUnit: unitText(xAxis.unit),
+      yUnit: unitText(yAxis.unit),
+    };
+  }
+
+  const variable = canonicalNames(series.variable);
+  if (!identifier.test(variable) || reservedName(variable))
+    throw new Error("Informe a variável do eixo horizontal.");
+  const start = convertX(scalar(evaluate(parse(series.start), scope)));
+  const end = convertX(scalar(evaluate(parse(series.end), scope)));
+  if (end <= start)
+    throw new Error("O fim do domínio precisa ser maior que o início.");
+  const n = parse(series.expression);
+  references(n, scope, [variable], result, { regionId, root: n });
+  const local = copyScope(scope);
+  const xTemperature = thermalUnit(thermalNotation(xAxis.unit));
+  const xScale =
+    xAxis.unit && !xTemperature
+      ? unitScale(xAxis.unit, scope.units?.lookup)
+      : 1;
+  let cause: unknown;
+  const sampled = adaptiveSamples(
+    start,
+    end,
+    (x) => {
+      let v: Quantity;
+      const branches: BranchChoice[] = [];
+      try {
+        local.set(variable, {
+          id: "",
+          value: xTemperature
+            ? temperatureAt(x, xTemperature)
+            : finite(math.multiply(x, xScale)),
+        });
+        v = scalar(evaluate(n, local, branches));
+      } catch (e) {
+        cause ??= e;
+        return;
+      }
+      // A non-finite ordinate is a gap in the sampled curve, not a unit mismatch.
+      const y = axisCoordinate(v, yAxis, "Y", scope.units, "gap");
+      return { y, branches: branches.length ? branches : null };
+    },
+    () => budget.left > 0,
+  );
+  const points = sampled.points.map((point) =>
+    point?.value ? ([point.x, point.value.y] as const) : null,
+  );
+  const pairs = points.filter(Boolean).length;
+  if (!pairs) throw cause ?? new Error("Nenhum valor real no domínio.");
+  const branches = sampled.points.map(
+    (point) => point?.value?.branches ?? null,
+  );
+  return {
+    domain: [start, end],
+    points,
+    pairs,
+    ...(branches.some(Boolean) ? { branches } : {}),
+    xUnit: unitText(xAxis.unit),
+    yUnit: unitText(yAxis.unit),
+    evaluations: sampled.evaluations,
+    limited: sampled.limited,
+  };
+}
+
 function graph(b: Plot, scope: Scope, indexBase: IndexBase): Result {
   const result: Result = {
     latex: "",
@@ -1777,69 +1942,43 @@ function graph(b: Plot, scope: Scope, indexBase: IndexBase): Result {
     dependencies: new Map(),
     definitionIds: new Set(),
   };
-  try {
-    const variable = canonicalNames(b.variable);
-    if (!identifier.test(variable) || reservedName(variable))
-      throw new Error("Informe a variável do eixo horizontal.");
-    const budget = { left: 125000 };
-    const evaluate = (root: MathNode, bindings: Scope, branches?: BranchChoice[]) =>
-      scalar(visit(root, bindings, result, budget, indexBase, { regionId: b.id, root, branches }));
-    const first = evaluate(tree(b.start, scope.units?.names), scope),
-      last = evaluate(tree(b.end, scope.units?.names), scope);
-    const lo = measure(first, b.xUnit, scope.units),
-      hi = measure(last, b.xUnit || lo.u, scope.units);
-    if (
-      hi.n <= lo.n ||
-      typeof first !== typeof last ||
-      (isTemperature(first) &&
-        (!isTemperature(last) || first.kind !== last.kind))
-    )
-      throw new Error(
-        "O fim do domínio precisa ser maior que o início e usar uma unidade compatível.",
+  let xAxis: PlotAxis = { unit: b.xUnit };
+  let yAxis: PlotAxis = { unit: b.yUnit };
+  let firstError: unknown;
+  const evaluated: EvaluatedSeries[] = plotSeries(b).map((configuration) => {
+    if (!configuration.visible) return { configuration };
+    // A failed series must not establish either shared axis.
+    const nextX = { ...xAxis },
+      nextY = { ...yAxis };
+    try {
+      const curve = evaluatePlotSeries(
+        configuration,
+        b.id,
+        scope,
+        indexBase,
+        result,
+        nextX,
+        nextY,
       );
-    const n = tree(b.expression, scope.units?.names);
-    references(n, scope, [variable], result, { regionId: b.id, root: n });
-    const local = copyScope(scope);
-    let yUnit: string | undefined;
-    const xTemperature = thermalUnit(thermalNotation(lo.u));
-    const xScale = lo.u && !xTemperature ? unitScale(lo.u, scope.units?.lookup) : 1;
-    let cause: unknown;
-    const sampled = adaptiveSamples(lo.n, hi.n, (x) => {
-      let v: Quantity;
-      const branches: BranchChoice[] = [];
-      try {
-        local.set(variable, {
-          id: "",
-          value: xTemperature ? temperatureAt(x, xTemperature) : finite(math.multiply(x, xScale)),
-        });
-        v = evaluate(n, local, branches);
-      } catch (e) {
-        cause ??= e;
-        return;
-      }
-      const y = measure(v, yUnit ?? b.yUnit, scope.units);
-      if (!Number.isFinite(y.n)) return;
-      yUnit ??= y.u;
-      return { y: y.n, branches: branches.length ? branches : null };
-    }, () => budget.left > 0);
-    const points = sampled.points.map((point) =>
-      point?.value ? [point.x, point.value.y] as const : null,
-    );
-    if (points.every((point) => point === null))
-      throw cause ?? new Error("Nenhum valor real no domínio.");
-    const branches = sampled.points.map((point) => point?.value?.branches ?? null);
+      xAxis = nextX;
+      yAxis = nextY;
+      return { configuration, curve };
+    } catch (error) {
+      firstError ??= error;
+      return { configuration, error: message(error) };
+    }
+  });
+  if (b.series) result.plotSeries = evaluated;
+  const curves = evaluated.flatMap(({ curve }) => (curve ? [curve] : []));
+  if (curves.length) {
     result.plot = {
-      domain: [lo.n, hi.n],
-      points,
-      ...(branches.some(Boolean) ? { branches } : {}),
-      xUnit: unitText(lo.u),
-      yUnit: unitText(yUnit ?? ""),
-      evaluations: sampled.evaluations,
-      limited: sampled.limited,
+      ...curves[0],
+      domain: [
+        Math.min(...curves.map(({ domain }) => domain[0])),
+        Math.max(...curves.map(({ domain }) => domain[1])),
+      ],
     };
-  } catch (e) {
-    recordError(result, e, b.id);
-  }
+  } else if (firstError !== undefined) recordError(result, firstError, b.id);
   return result;
 }
 function verification(

@@ -78,7 +78,7 @@ Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar co
 |---|---|
 | `equation` | `source`, `unit`, `precision` e `substitution`. Os campos opcionais `product`, `sourceFormat` e `appearance` descrevem o produto, o formato de rascunho visual e a apresentação da fórmula |
 | `text` | `text` e `style`, com `body` ou `heading`. Em `text`, LF (U+000A) inicia um parágrafo e U+2028 insere uma quebra manual dentro dele. A quebra visual depende da largura |
-| `plot` | `expression`, `variable`, `start`, `end`, `xUnit` e `yUnit` |
+| `plot` | `expression`, `variable`, `start`, `end`, `xUnit`, `yUnit` e a lista opcional `series` |
 | `table` | `mode`, `target`, `columns` e `rows`. A origem pode ser entrada manual (`input`) ou resultado vinculado (`result`) |
 | `image` | `height` e `src`. Aceita PNG, JPEG e WebP incorporados e os croquis internos `sketch:beam` e `sketch:oscillator` |
 | `summary` | `target` identifica a equação que fornece o resultado. Um vínculo externo colado em outra memória conserva o ID anterior em `missingTarget` e mantém `target` vazio até a escolha da nova origem |
@@ -101,6 +101,8 @@ Uma matriz usa `{ "matrix": [[...], [...]] }` em `syntax.expression`, com um vet
 Intervalos, somatórios e preenchimentos de matriz usam `{ "iteration": "intervalo" | "somatorio" | "matriz", "args": [...] }` em `syntax.expression`. Os argumentos seguem a ordem da fonte linear. A árvore conserva os nomes dos índices e a expressão usada na parcela. Os elementos gerados são calculados ao abrir a memória.
 
 Cada coluna de uma região `table` guarda `id`, `title` e `unit`. O ID é único na memória e começa com `col`, seguido por até 40 letras ASCII ou algarismos. `rows` guarda um retângulo de textos numéricos, um vetor de células por linha. Os textos de até 64 caracteres preservam vírgulas decimais e rascunhos inválidos para correção. A expressão `dados(colForca)` usa `{ "tableColumn": "colForca" }` em `syntax.expression` e entrega um vetor com a unidade da coluna. Em `mode: "result"`, `target` identifica a equação cujos valores aparecem na tabela. Os valores vinculados são recalculados ao abrir a memória.
+
+Cada item de `plot.series` guarda `id`, `name`, `line`, `marker`, `visible` e `source`. A origem `function` usa `expression`, `variable`, `start` e `end`. A origem `vectors` usa as expressões `x` e `y`. Um `x` vazio usa a base dos índices da memória. A origem `columns` usa os identificadores estáveis `xColumn` e `yColumn`. `xUnit` e `yUnit` pertencem à região e são compartilhadas. Os pontos e as lacunas são recalculados ao abrir. Um arquivo sem `series` usa os campos de função da região como uma única curva. [Séries do gráfico XY](GRAMATICA.md#sobrepor-séries-no-gráfico-xy)
 
 Um rascunho linear incompleto guarda a fonte original. Um rascunho visual guarda o LaTeX do MathLive em `source` e traz `sourceFormat: "latex"`. Ambos podem ser reabertos no editor. A árvore é publicada quando a fórmula tem representação. [Gramática da folha](GRAMATICA.md)
 

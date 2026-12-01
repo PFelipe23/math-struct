@@ -36,7 +36,7 @@ import type { Guide, RegionBox, RulerUnit } from "./layout";
 import type { Bounds } from "./viewport";
 import { groupDelta, intersects } from "./selection";
 import { branchLabel, spokenEquation, texValue, type Result } from "../core/engine";
-import { Chart, Sketch } from "./Graphics";
+import { Chart, PlotLegend, Sketch } from "./Graphics";
 import { MathView, PrintMath, VisualEditor } from "./MathView";
 import { TablePreview } from "./TableEditor";
 import { RootReportView } from "./RootReport";
@@ -798,17 +798,19 @@ export function RegionLayer({
                           {b.label || "Gráfico XY"}
                         </strong>
                       )}
-                      <span>{b.expression}</span>
+                      {!b.series && <span>{b.expression}</span>}
                     </div>
                     {r?.plot && (
                       <Chart
                         curve={r.plot}
+                        series={r.plotSeries}
                         width={b.w - 14}
-                        variable={b.variable}
+                        variable={b.series ? "X" : b.variable}
                       />
                     )}
                   </>
                 )}
+                {b.kind === "plot" && r?.plotSeries && <PlotLegend series={r.plotSeries} />}
                 {b.kind === "table" && (
                   <>
                     <div className="table-heading">
