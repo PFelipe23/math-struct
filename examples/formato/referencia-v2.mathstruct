@@ -1,0 +1,123 @@
+{
+  "format": "openstruct.mathstruct",
+  "version": 2,
+  "documentId": "ms28-referencia-v2",
+  "title": "Contrato aberto · Referência v2",
+  "indexBase": 0,
+  "customUnits": [{ "symbol": "uFrc", "factor": 2, "reference": "kN" }],
+  "styles": {
+    "paragraphs": [
+      { "id": "tituloContrato", "name": "Título do contrato", "appearance": { "role": "heading", "size": 22 } }
+    ]
+  },
+  "print": {
+    "paper": "A3",
+    "orientation": "landscape",
+    "margins": { "top": 52, "right": 46.5, "bottom": 45, "left": 50 },
+    "report": { "project": "Ensaio de interoperabilidade", "revision": "R00", "numbering": true },
+    "breaks": [
+      { "id": "entrada", "name": "Dados e gráfico", "startY": 0 },
+      { "id": "conferencia", "name": "Conferência e rascunhos", "startY": 1250.5 }
+    ]
+  },
+  "blocks": [
+    {
+      "id": "intro", "kind": "text", "label": "",
+      "x": 0, "y": 0, "w": 610, "style": "body",
+      "text": "Conferir o resultado na segunda faixa.\nAmostras de força em três posições.",
+      "formatting": { "version": 1, "paragraphs": [{ "index": 0, "styleId": "tituloContrato" }] },
+      "links": [{
+        "id": "ir-resultado", "label": "Conferir resultado", "inlineText": "Conferir",
+        "destination": { "kind": "anchor", "regionId": "soma", "hint": "Resultado" }
+      }]
+    },
+    {
+      "id": "carga", "kind": "equation", "label": "Carga de referência",
+      "x": 0, "y": 94, "w": 380, "unit": "kN", "precision": 4, "substitution": false,
+      "source": "carga := 6 uFrc",
+      "syntax": { "name": "carga", "parameters": null, "expression": { "op": "*", "args": [{ "n": 6 }, { "unit": "uFrc" }] } },
+      "appearance": { "font": "serif", "bold": true }
+    },
+    {
+      "id": "vetor", "kind": "equation", "label": "Vetor de forças",
+      "x": 0, "y": 176, "w": 430, "unit": "kN", "precision": 4, "substitution": false,
+      "source": "v := [carga; 18 kN]",
+      "syntax": {
+        "name": "v", "parameters": null,
+        "expression": { "vector": [{ "symbol": "carga" }, { "op": "*", "args": [{ "n": 18 }, { "unit": "kN" }] }] }
+      }
+    },
+    {
+      "id": "matriz", "kind": "equation", "label": "Matriz de referência",
+      "x": 450, "y": 176, "w": 300, "unit": "", "precision": 4, "substitution": false,
+      "source": "K := [[1; 2]; [3; 4]]",
+      "syntax": { "name": "K", "parameters": null, "expression": { "matrix": [[{ "n": 1 }, { "n": 2 }], [{ "n": 3 }, { "n": 4 }]] } }
+    },
+    {
+      "id": "medicoes", "kind": "table", "label": "Medições",
+      "x": 0, "y": 320, "w": 480, "mode": "input", "target": "",
+      "columns": [
+        { "id": "colDistancia", "title": "Distância", "unit": "cm" },
+        { "id": "colForca", "title": "Força", "unit": "kN" }
+      ],
+      "rows": [["0", "0"], ["20,0", "20"], ["40", "40"]]
+    },
+    {
+      "id": "xy", "kind": "plot", "label": "Previsão e medição",
+      "x": 0, "y": 530, "w": 650,
+      "expression": "carga * x / (1 m)", "variable": "x", "start": "0 m", "end": "0,4 m",
+      "xUnit": "mm", "yUnit": "kN",
+      "series": [
+        {
+          "id": "prevista", "name": "Previsão", "visible": true, "line": "dash", "marker": "none",
+          "source": "function", "expression": "carga * x / (1 m)", "variable": "x", "start": "0 m", "end": "0,4 m"
+        },
+        {
+          "id": "medida", "name": "Medições", "visible": true, "line": "none", "marker": "circle",
+          "source": "columns", "xColumn": "colDistancia", "yColumn": "colForca"
+        },
+        {
+          "id": "vetores", "name": "Pares de referência", "visible": false, "line": "dot", "marker": "square",
+          "source": "vectors", "x": "[0 mm; 400 mm]", "y": "[0 kN; carga]"
+        }
+      ]
+    },
+    {
+      "id": "soma", "kind": "equation", "label": "Carga e segunda medição", "anchor": "Resultado",
+      "x": 34.5, "y": 1320.5, "w": 460, "unit": "kN", "precision": 4, "substitution": true,
+      "source": "S := v[0] + dados(colForca)[1]",
+      "syntax": {
+        "name": "S", "parameters": null,
+        "expression": { "op": "+", "args": [
+          { "collection": { "symbol": "v" }, "index": { "n": 0 } },
+          { "collection": { "tableColumn": "colForca" }, "index": { "n": 1 } }
+        ] }
+      }
+    },
+    {
+      "id": "valor-vinculado", "kind": "summary", "label": "Resultado vinculado",
+      "x": 34.5, "y": 1450.5, "w": 380, "target": "soma"
+    },
+    {
+      "id": "verificacao", "kind": "verification", "label": "Limite de força",
+      "x": 34.5, "y": 1540.5, "w": 460, "operator": "<=",
+      "left": { "mode": "result", "target": "soma" },
+      "right": { "mode": "expression", "expression": "40 kN" }
+    },
+    {
+      "id": "rascunho-linear", "kind": "equation", "label": "Rascunho linear",
+      "x": 34.5, "y": 1700.5, "w": 350, "unit": "", "precision": 4, "substitution": false, "scratch": true,
+      "source": "P := (2 +"
+    },
+    {
+      "id": "rascunho-visual", "kind": "equation", "label": "Rascunho visual",
+      "x": 434.5, "y": 1700.5, "w": 350, "unit": "", "precision": 4, "substitution": false, "scratch": true,
+      "sourceFormat": "latex", "source": "\\frac{1}{\\placeholder{}}"
+    },
+    {
+      "id": "distante", "kind": "text", "label": "Área distante",
+      "x": 2450.25, "y": 3270.75, "w": 1050, "style": "body",
+      "text": "Anotação fora da área do papel na vista Área livre."
+    }
+  ]
+}

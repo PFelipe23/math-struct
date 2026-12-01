@@ -2,6 +2,37 @@
 
 O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2. Uma região tem uma posição no documento inteiro. As informações que permitem imprimir uma folha no papel escolhido ficam em `print`. Os resultados e os gráficos são recalculados ao abrir.
 
+## Esquema e arquivos de referência
+
+O [JSON Schema Draft 2020-12](../schemas/mathstruct.schema.json) valida a estrutura das duas versões com um único arquivo. É possível baixar o esquema e usá-lo localmente. Todos os `$ref` apontam para definições no próprio arquivo.
+
+| Versão | Campos obrigatórios na raiz | Campos opcionais na raiz |
+|---|---|---|
+| 1 | `format`, `version`, `title` e `pages`. Cada página exige `id`, `name` e `blocks`. | `documentId`, `indexBase`, `customUnits`, `modelInfo` e `styles` são reconhecidos pelo leitor atual quando fornecidos. |
+| 2 | `format`, `version`, `title`, `blocks` e `print`. A impressão exige `paper`, `orientation` e `breaks`. Cada quebra exige `id`, `name` e `startY`. | `documentId`, `indexBase`, `customUnits`, `modelInfo` e `styles`. Dentro de `print`, `margins` e `report` são opcionais. |
+
+Toda região exige `id`, `kind`, `label`, `x`, `y`, `w` e os campos próprios exigidos por seu tipo. `scratch`, `anchor`, `links` e `decoration` são opcionais. Um `label` vazio é válido. O identificador `format` é sempre `openstruct.mathstruct`. O leitor gera `documentId` quando o campo está ausente e usa base de índice 1 na ausência de `indexBase`.
+
+- A [memória v1 de duas páginas](../tests/fixtures/v1-duas-paginas.mathstruct) contém uma força de 12 kN, sua referência em outra página e uma equação que dá 24 kN. Confira as quebras em 0 e 1123 px e o vínculo `vinculo → forca` ao salvar em v2.
+- A [memória de referência v2](../examples/formato/referencia-v2.mathstruct) usa base 0, unidades próprias, vetor, matriz, tabela, séries XY, um vínculo de navegação e uma verificação. Ela inclui impressão em A3 paisagem, uma região em `(2450.25, 3270.75)` e rascunhos incompletos nos modos linear e visual.
+
+O esquema verifica campos, tipos, variantes e limites individuais. O leitor também valida regras que relacionam valores, como IDs únicos de páginas, regiões e colunas no mesmo documento, quebras em ordem estritamente crescente, tabelas retangulares, dimensões da área útil e faixas de formatação relativas ao texto. Em v1, o leitor aplica os limites de posição da página e conta o total de regiões em todas as páginas. IDs de séries são únicos no gráfico e IDs de vínculos de navegação são únicos na região. Os demais testes do leitor incluem caminhos de navegação, calendário das revisões e limites de texto em unidades de código UTF-16. Consulte a gramática e os diagnósticos do MathStruct para avaliar as expressões e validar suas grandezas.
+
+## Leitura e alteração por outro programa
+
+Execute os comandos abaixo no checkout com Node.js e as dependências instaladas por `npm ci`. O consumidor usa JSON e o esquema publicados. Ele apresenta as regiões por ID, as quebras e os alvos de vínculo, e confere a unicidade de IDs, a ordem das quebras e o número de células por linha. Na leitura de v1, cada região mostra `pageId`, o `y` relativo e a posição migrada em `yDocument`.
+
+```sh
+node scripts/mathstruct-json.mjs tests/fixtures/v1-duas-paginas.mathstruct
+node scripts/mathstruct-json.mjs examples/formato/referencia-v2.mathstruct
+node scripts/mathstruct-json.mjs examples/formato/referencia-v2.mathstruct \
+  --set-source carga --source 'carga := 8 uFrc' --output carga-revisada.mathstruct
+```
+
+Abra a referência v2 e a cópia `carga-revisada.mathstruct` pela opção **Arquivo → Abrir arquivo**. O resultado vinculado passa de 32 kN para 36 kN. A edição localiza a equação pelo ID e grava a fonte linear em um arquivo novo. Retira da equação editada o `sourceFormat` e o `syntax` anteriores. O MathStruct recompõe a árvore a partir da fonte ao salvar, e a cópia do consumidor conserva os demais campos do documento, inclusive os rascunhos.
+
+Conserve propriedades desconhecidas ao editar arquivos externamente. Use `source` como origem das expressões, inclusive vazias ou incompletas. Preserve `sourceFormat: "latex"` junto do texto bruto quando manipular um rascunho visual. O MathStruct identifica separadamente uma versão futura, um ID duplicado, uma coordenada inválida e um JSON truncado. A rejeição deixa a memória aberta disponível, com suas edições.
+
 ## Campos da versão 2
 
 | Campo | Significado |

@@ -244,9 +244,14 @@ test("abre v1, edita fora do A4 e conserva a memória ao rejeitar uma versão fu
     const bytes = await readFile((await (await download).path())!);
     const file = JSON.parse(bytes.toString());
     expect(file.version).toBe(2);
-    expect(file.print.breaks.map((p: { startY: number }) => p.startY)).toEqual([
-      0, 1123,
+    expect(file.print.breaks).toEqual([
+      { id: "dados", name: "Dados de entrada", startY: 0 },
+      { id: "conferencia", name: "Conferência", startY: 1123 },
     ]);
+    expect(file.blocks.find((b: { id: string }) => b.id === "forca")).toMatchObject({ x: 32.5, y: 800.25 });
+    expect(file.blocks.find((b: { id: string }) => b.id === "vinculo")).toMatchObject({
+      x: 40.5, y: 1123 + 120, target: "forca",
+    });
     expect(
       file.blocks.find((b: { id: string }) => b.id === "dobro"),
     ).toMatchObject({

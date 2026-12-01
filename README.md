@@ -144,6 +144,8 @@ O identificador desktop é `br.com.openstruct.mathstruct`. Instale pelo Struct L
 | Integração nativa e salvamento com troca atômica | [src-tauri](src-tauri) |
 | Especificação e tarefas | [Formato do documento](docs/FORMATO.md) · [40 tarefas do MVP](docs/MVP.md) · [Revisão do guia do Mathcad e 37 tarefas pós-MVP](docs/GUIA-MATHCAD-14.md) |
 
+O [JSON Schema do MathStruct](schemas/mathstruct.schema.json) e os [arquivos de referência](docs/FORMATO.md#esquema-e-arquivos-de-referência) permitem verificar documentos v1 e v2 fora do aplicativo.
+
 ```sh
 npm run check
 npm run build
