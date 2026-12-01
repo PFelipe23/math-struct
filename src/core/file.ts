@@ -7,6 +7,7 @@ import {
 } from "./paper";
 import { MAX_CELL_LENGTH, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, tableColumnIdentifier } from "./table";
 import { formulaSyntax } from "./syntax";
+import { MODEL_LIMITS, validateRevision, type ModelInfo } from "./modelInfo";
 import { isVerificationOperator, type VerificationOperand } from "./verification";
 import { MAX_CUSTOM_UNITS, MAX_UNIT_SYMBOL, MAX_UNIT_REFERENCE, resolveUnits } from "./units";
 import {
@@ -75,6 +76,63 @@ function readVerificationOperand(value: unknown): VerificationOperand {
   throw new Error("Origem de verificação inválida no arquivo.");
 }
 
+function readMathAppearance(value: unknown): MathAppearance {
+  const a = obj(value);
+  if (a.font !== undefined && a.font !== "serif" && a.font !== "sans-serif")
+    throw new Error("Fonte matemática inválida.");
+  if (a.bold !== undefined && typeof a.bold !== "boolean")
+    throw new Error("Negrito inválido.");
+  if (a.color !== undefined && (typeof a.color !== "string" || !/^#[0-9a-f]{6}$/i.test(a.color)))
+    throw new Error("Cor matemática inválida.");
+  return {
+    ...(a.font === undefined ? {} : { font: a.font }),
+    ...(a.size === undefined ? {} : { size: num(a.size, 10, 48) }),
+    ...(a.color === undefined ? {} : { color: a.color }),
+    ...(a.bold === undefined ? {} : { bold: a.bold }),
+  };
+}
+
+function readModelInfo(value: unknown): ModelInfo {
+  const m = obj(value), origin = obj(m.origin), view = obj(m.view);
+  const id = str(origin.id, 100);
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) ||
+      (origin.kind !== "calculation" && origin.kind !== "style"))
+    throw new Error("Origem do modelo inválida.");
+  if ((view.mode !== "free" && view.mode !== "limits" && view.mode !== "pages") ||
+      typeof view.grid !== "boolean" || typeof view.outlines !== "boolean")
+    throw new Error("Preferências de visualização do modelo inválidas.");
+  if (!Array.isArray(m.keywords) || m.keywords.length > MODEL_LIMITS.keywordCount ||
+      !Array.isArray(m.history) || m.history.length < 1 || m.history.length > MODEL_LIMITS.revisionCount)
+    throw new Error("Palavras-chave ou histórico do modelo inválidos.");
+  const history = m.history.map((entry) => {
+    const r = obj(entry);
+    return validateRevision({
+      code: str(r.code, MODEL_LIMITS.code),
+      date: str(r.date, 10),
+      author: str(r.author, MODEL_LIMITS.author),
+      summary: str(r.summary, MODEL_LIMITS.summary),
+    });
+  });
+  if (new Set(history.map((entry) => entry.code)).size !== history.length)
+    throw new Error("O histórico do modelo tem revisões repetidas.");
+  const title = str(origin.title, MODEL_LIMITS.title).trim(),
+    author = str(origin.author, MODEL_LIMITS.author).trim(),
+    revision = str(origin.revision, MODEL_LIMITS.code).trim();
+  if (!title || !author || !revision)
+    throw new Error("A origem do modelo deve indicar título, autor e revisão.");
+  return {
+    origin: { id, title, kind: origin.kind, author, revision },
+    description: str(m.description, MODEL_LIMITS.description),
+    keywords: m.keywords.map((text) => str(text, MODEL_LIMITS.keyword)),
+    assumptions: str(m.assumptions, MODEL_LIMITS.text),
+    references: str(m.references, MODEL_LIMITS.text),
+    instructions: str(m.instructions, MODEL_LIMITS.text),
+    history,
+    view: { mode: view.mode, grid: view.grid, outlines: view.outlines },
+    ...(m.equationAppearance === undefined ? {} : { equationAppearance: readMathAppearance(m.equationAppearance) }),
+  };
+}
+
 function readBlock(
   raw: unknown,
   ids: Set<string>,
@@ -105,29 +163,7 @@ function readBlock(
         throw new Error("Apresentação do produto inválida.");
       if (b.sourceFormat !== undefined && b.sourceFormat !== "latex")
         throw new Error("Formato de rascunho desconhecido.");
-      let appearance: MathAppearance | undefined;
-      if (b.appearance !== undefined) {
-        const a = obj(b.appearance);
-        if (
-          a.font !== undefined &&
-          a.font !== "serif" &&
-          a.font !== "sans-serif"
-        )
-          throw new Error("Fonte matemática inválida.");
-        if (a.bold !== undefined && typeof a.bold !== "boolean")
-          throw new Error("Negrito inválido.");
-        if (
-          a.color !== undefined &&
-          (typeof a.color !== "string" || !/^#[0-9a-f]{6}$/i.test(a.color))
-        )
-          throw new Error("Cor matemática inválida.");
-        appearance = {
-          ...(a.font === undefined ? {} : { font: a.font }),
-          ...(a.size === undefined ? {} : { size: num(a.size, 10, 48) }),
-          ...(a.color === undefined ? {} : { color: a.color as string }),
-          ...(a.bold === undefined ? {} : { bold: a.bold as boolean }),
-        };
-      }
+      const appearance = b.appearance === undefined ? undefined : readMathAppearance(b.appearance);
       return {
         ...base,
         kind: b.kind,
@@ -373,6 +409,7 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
     title,
     indexBase,
     ...(d.customUnits === undefined ? {} : { customUnits: readCustomUnits(d.customUnits) }),
+    ...(d.modelInfo === undefined ? {} : { modelInfo: readModelInfo(d.modelInfo) }),
     blocks,
     print: { ...settings, breaks },
   };

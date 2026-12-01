@@ -1,5 +1,6 @@
 import { paperGeometry, type PaperGeometry, type PrintSettings } from "./paper";
 import type { TableColumn } from "./table";
+import type { ModelInfo } from "./modelInfo";
 import { expressionOperand, type VerificationOperand, type VerificationOperator } from "./verification";
 export const PAGE_WIDTH = 794;
 export const PAGE_HEIGHT = 1123;
@@ -103,6 +104,7 @@ export interface Worksheet {
   title: string;
   indexBase: IndexBase;
   customUnits?: UnitDefinition[];
+  modelInfo?: ModelInfo;
   blocks: Block[];
   print: PrintSettings & { breaks: PageBreak[] };
 }

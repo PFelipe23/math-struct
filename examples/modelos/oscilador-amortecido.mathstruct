@@ -1,0 +1,211 @@
+{
+  "format": "openstruct.mathstruct",
+  "version": 2,
+  "documentId": "modelo-oscilador-amortecido",
+  "title": "Oscilador amortecido",
+  "indexBase": 1,
+  "modelInfo": {
+    "origin": {
+      "id": "oscilador-amortecido",
+      "title": "Oscilador amortecido",
+      "kind": "calculation",
+      "author": "OpenStruct",
+      "revision": "1.0"
+    },
+    "description": "Resposta no tempo de um sistema de um grau de liberdade com amortecimento viscoso.",
+    "keywords": [
+      "dinâmica",
+      "vibração livre",
+      "amortecimento"
+    ],
+    "assumptions": "Sistema linear massa–mola–amortecedor sem força externa. Massa e rigidez positivas, 0 < ζ < 1 e velocidade inicial nula.",
+    "references": "Guia de modelos do MathStruct, seção Oscilador amortecido (docs/MODELOS.md). Solução subamortecida da equação de movimento com condições iniciais.",
+    "instructions": "1. Ajuste a massa, a rigidez ou a razão de amortecimento. Mantenha 0 < ζ < 1.\n2. Compare a frequência natural e a frequência amortecida e confira a resposta no gráfico.\n3. Confira se u(0) coincide com o deslocamento inicial, salve a memória e exporte.",
+    "history": [
+      {
+        "code": "1.0",
+        "date": "2026-11-30",
+        "author": "OpenStruct",
+        "summary": "Modelo inicial com resposta subamortecida e verificação da condição inicial."
+      }
+    ],
+    "view": {
+      "mode": "free",
+      "grid": false,
+      "outlines": false
+    }
+  },
+  "blocks": [
+    {
+      "id": "osc-intro",
+      "kind": "text",
+      "style": "body",
+      "label": "",
+      "text": "Vibração livre subamortecida de um sistema massa–mola com velocidade inicial nula.",
+      "x": 0,
+      "y": 0,
+      "w": 660
+    },
+    {
+      "id": "osc-figure",
+      "kind": "image",
+      "src": "sketch:oscillator",
+      "label": "",
+      "height": 90,
+      "x": 0,
+      "y": 35,
+      "w": 678
+    },
+    {
+      "id": "osc-data",
+      "kind": "text",
+      "label": "",
+      "style": "heading",
+      "text": "Propriedades do sistema",
+      "x": 0,
+      "y": 143,
+      "w": 650
+    },
+    {
+      "id": "mass",
+      "kind": "equation",
+      "label": "Massa",
+      "source": "m_s := 2 kg",
+      "unit": "kg",
+      "x": 0,
+      "y": 187,
+      "w": 315,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "stiffness",
+      "kind": "equation",
+      "label": "Rigidez",
+      "source": "k := 200 N/m",
+      "unit": "N/m",
+      "x": 340,
+      "y": 187,
+      "w": 315,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "damping",
+      "kind": "equation",
+      "label": "Razão de amortecimento",
+      "source": "zeta := 0.08",
+      "unit": "",
+      "x": 0,
+      "y": 264,
+      "w": 315,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "amplitude",
+      "kind": "equation",
+      "label": "Deslocamento inicial",
+      "source": "A_0 := 20 mm",
+      "unit": "mm",
+      "x": 340,
+      "y": 264,
+      "w": 315,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "osc-result",
+      "kind": "text",
+      "label": "",
+      "style": "heading",
+      "text": "Resposta no tempo",
+      "x": 0,
+      "y": 348,
+      "w": 650
+    },
+    {
+      "id": "frequency",
+      "kind": "equation",
+      "label": "Frequência angular natural",
+      "source": "omega := sqrt(k / m_s)",
+      "unit": "1/s",
+      "x": 0,
+      "y": 390,
+      "w": 315,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "damped",
+      "kind": "equation",
+      "label": "Frequência angular amortecida",
+      "source": "omega_d := omega * sqrt(1-zeta^2)",
+      "unit": "1/s",
+      "x": 340,
+      "y": 390,
+      "w": 338,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "displacement",
+      "kind": "equation",
+      "label": "Deslocamento",
+      "source": "u(t) := A_0 * exp(-zeta * omega * t) * (cos(omega_d*t) + zeta*omega/omega_d * sin(omega_d*t))",
+      "unit": "",
+      "x": 0,
+      "y": 476,
+      "w": 678,
+      "precision": 5,
+      "substitution": false
+    },
+    {
+      "id": "osc-plot",
+      "kind": "plot",
+      "label": "Deslocamento ao longo do tempo",
+      "expression": "u(t)",
+      "variable": "t",
+      "start": "0 s",
+      "end": "3 s",
+      "xUnit": "s",
+      "yUnit": "mm",
+      "x": 0,
+      "y": 578,
+      "w": 678
+    },
+    {
+      "id": "model-verification",
+      "kind": "verification",
+      "label": "Conferência do deslocamento inicial",
+      "x": 0,
+      "y": 1123,
+      "w": 560,
+      "operator": "==",
+      "left": {
+        "mode": "expression",
+        "expression": "u(0 s)"
+      },
+      "right": {
+        "mode": "expression",
+        "expression": "A_0"
+      }
+    }
+  ],
+  "print": {
+    "paper": "A4",
+    "orientation": "portrait",
+    "breaks": [
+      {
+        "id": "osc-page",
+        "name": "Oscilador amortecido",
+        "startY": 0
+      },
+      {
+        "id": "model-check-page",
+        "name": "Conferência do modelo",
+        "startY": 1123
+      }
+    ]
+  }
+}

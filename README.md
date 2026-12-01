@@ -81,9 +81,13 @@ Para inserir espaço entre linhas, informe a **Linha Y** e o **Espaço**, em pix
 
 **Mostrar réguas** oferece px, mm, cm ou polegadas (conversão do documento: 96 px = 1 pol = 25,4 mm). A unidade da régua não altera o documento nem as unidades físicas das equações. Adicione guias verticais/horizontais no ponto de inserção, na região ativa ou na área visível. Arraste a linha ou use setas (Shift: 8 px); Delete remove a guia em foco. **Alinhar à guia** usa a borda esquerda/topo e a última guia da direção escolhida. Réguas e guias acompanham zoom/rolagem, são auxiliares da sessão, não são gravadas no arquivo e não aparecem na impressão. Movê-las não altera o histórico da memória.
 
-Outros pontos de partida são **Arquivo → Novo documento** e o exemplo de vibração livre **Oscilador amortecido**. As duas [folhas de exemplo](examples) também podem ser abertas como arquivos.
+### Modelos offline e revisões
 
-O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra a configuração de papel e as quebras separadamente. As memórias da v0.1 abrem com os mesmos títulos, vínculos e resultados. A edição começa em **Área livre**. A grade e os contornos são opções de edição. A exportação pagina o conteúdo nas duas direções, respeitando margens e quebras. A conversão do arquivo em disco ocorre ao salvar. [Formato e exemplo de migração](docs/FORMATO.md)
+Abra **Arquivo → Novo a partir de modelo…** para ver a galeria offline. **Viga biapoiada** e **Oscilador amortecido** vêm com cálculos e uma conferência. **Memória técnica A4** traz papel, margens, rodapé e estilo de equação, sem cálculos preenchidos. Cada uso cria uma memória independente e mantém os vínculos internos.
+
+Consulte as hipóteses, as referências e o passo a passo em **Arquivo → Ficha do modelo…**. Registre uma revisão com código, data, autoria e resumo para documentar o que mudou. Salve o `.mathstruct` para guardar a ficha junto com os cálculos. Ao exportar **Todo o conteúdo**, a ficha recebe páginas próprias no PDF. [Guia e arquivos dos modelos](docs/MODELOS.md)
+
+O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra a configuração de papel e as quebras separadamente. As memórias da v0.1 abrem com os mesmos títulos, vínculos e resultados. Sem uma preferência de modelo, a edição começa em **Área livre**. A exportação pagina o conteúdo nas duas direções, respeitando margens e quebras. A conversão do arquivo em disco ocorre ao salvar. [Formato e exemplo de migração](docs/FORMATO.md)
 
 ## Cálculo e revisão
 

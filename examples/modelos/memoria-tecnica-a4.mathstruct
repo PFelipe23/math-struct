@@ -1,0 +1,67 @@
+{
+  "format": "openstruct.mathstruct",
+  "version": 2,
+  "documentId": "modelo-memoria-tecnica-a4",
+  "title": "Memória técnica A4",
+  "indexBase": 1,
+  "modelInfo": {
+    "origin": {
+      "id": "memoria-tecnica-a4",
+      "title": "Memória técnica A4",
+      "kind": "style",
+      "author": "OpenStruct",
+      "revision": "1.0"
+    },
+    "description": "Folha A4 em retrato, com margens, rodapé e estilo matemático, sem cálculos preenchidos.",
+    "keywords": [
+      "papel A4",
+      "estilo",
+      "em branco"
+    ],
+    "assumptions": "",
+    "references": "",
+    "instructions": "1. Insira suas próprias entradas, fórmulas e verificações.\n2. Ajuste o cabeçalho em Papel e quebras. Na ficha do modelo, registre a revisão e as hipóteses e referências aplicáveis à memória.",
+    "history": [
+      {
+        "code": "1.0",
+        "date": "2026-11-30",
+        "author": "OpenStruct",
+        "summary": "Padrão inicial de papel, relatório e apresentação de equações."
+      }
+    ],
+    "view": {
+      "mode": "pages",
+      "grid": true,
+      "outlines": true
+    },
+    "equationAppearance": {
+      "font": "serif",
+      "size": 20,
+      "color": "#24344c"
+    }
+  },
+  "blocks": [],
+  "print": {
+    "paper": "A4",
+    "orientation": "portrait",
+    "margins": {
+      "top": 68,
+      "bottom": 64,
+      "left": 68,
+      "right": 68
+    },
+    "report": {
+      "project": "Memória técnica",
+      "footer": "MathStruct · OpenStruct",
+      "numbering": true,
+      "fileName": true
+    },
+    "breaks": [
+      {
+        "id": "technical-page",
+        "name": "Memória de cálculo",
+        "startY": 0
+      }
+    ]
+  }
+}

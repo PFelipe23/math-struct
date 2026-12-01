@@ -1188,21 +1188,38 @@ kbd {
   padding: 2px 5px;
   border-radius: 3px;
 }
-.example-cards {
+.model-dialog { width: min(780px, 100%); }
+.model-gallery {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  align-items: start;
+  gap: 10px;
 }
-.example-cards button {
+.model-gallery article, .model-edit, .model-revision-form {
   border: 1px solid var(--line);
+  border-radius: 6px;
   padding: 12px;
-  justify-content: flex-start;
+  overflow-wrap: anywhere;
 }
-.example-cards button svg {
-  width: 17px;
+.model-gallery article > small, .model-dialog .model-keywords { color: #514783; }
+.model-gallery article h3 { margin: 6px 0; }
+.model-dialog details summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.model-gallery article button { margin-top: 12px; }
+.model-details { margin: 12px 0; font-size: 13px; line-height: 1.5; }
+.model-details dl { margin: 0; }
+.model-details dt { margin-top: 8px; font-weight: 650; }
+.model-details dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.model-details li + li { margin-top: 6px; }
+.model-edit, .model-revision-form { margin-top: 12px; }
+.model-revision-form h3 { margin: 0 0 10px; }
+.model-revision-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 6px;
 }
-.example-cards button svg:last-child {
-  margin-left: auto;
-}
+.model-dialog textarea { resize: vertical; }
+.model-appendix .report-line { color: #20242b; }
+@media print { .model-appendix .report-line { color: black; } }
 .toast {
   position: fixed;
   bottom: 43px;
