@@ -1787,6 +1787,7 @@ function axisCoordinate(
   axis: PlotAxis,
   label: "X" | "Y",
   units?: UnitRegistry,
+  outsideRange: "error" | "gap" = "error",
 ) {
   if (
     axis.reference !== undefined &&
@@ -1797,8 +1798,10 @@ function axisCoordinate(
     );
   try {
     const display = measure(value, axis.unit, units);
-    if (!Number.isFinite(display.n))
+    if (!Number.isFinite(display.n)) {
+      if (outsideRange === "gap") return display.n;
       throw new Error("O valor ultrapassa a faixa numérica.");
+    }
     axis.reference ??= value;
     axis.unit = display.u;
     return display.n;
@@ -1906,7 +1909,9 @@ function evaluatePlotSeries(
         cause ??= e;
         return;
       }
-      return { y: convertY(v), branches: branches.length ? branches : null };
+      // A non-finite ordinate is a gap in the sampled curve, not a unit mismatch.
+      const y = axisCoordinate(v, yAxis, "Y", scope.units, "gap");
+      return { y, branches: branches.length ? branches : null };
     },
     () => budget.left > 0,
   );
