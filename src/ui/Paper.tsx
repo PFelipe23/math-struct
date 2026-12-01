@@ -1,6 +1,7 @@
 import {
   useContext,
   useEffect,
+  useId,
   useState,
   useLayoutEffect,
   useRef,
@@ -18,6 +19,7 @@ import {
   blockHeight,
   LINE_BREAK,
   noteText,
+  ordered,
   clamp,
   type Worksheet,
   type Sheet,
@@ -32,7 +34,7 @@ import { LayoutOverlay } from "./LayoutOverlay";
 import type { Guide, RegionBox, RulerUnit } from "./layout";
 import type { Bounds } from "./viewport";
 import { groupDelta, intersects } from "./selection";
-import { branchLabel, texValue, type Result } from "../core/engine";
+import { branchLabel, spokenEquation, texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
 import { MathView, PrintMath, VisualEditor } from "./MathView";
 import { TablePreview } from "./TableEditor";
@@ -66,6 +68,7 @@ export interface RegionProps {
   scale?: number;
   mark?: Point | null;
   onSelect?: (id: string, showInspector?: boolean, toggle?: boolean) => void;
+  onRegionFocus?: (id: string) => void;
   editing?: ActiveEditor;
   onEdit?: (id: string, field?: EditField, range?: [number, number]) => void;
   onMove?: (id: string, x: number, y: number) => void;
@@ -82,7 +85,7 @@ interface Props extends RegionProps {
   page: Sheet;
   index: number;
 }
-function EqView({ b, r }: { b: Equation; r?: Result }) {
+function EqView({ b, r, speech }: { b: Equation; r?: Result; speech?: string }) {
   const printing = useContext(PrintMath);
   if (!b.source)
     return <span className="empty-equation">Digite uma equação</span>;
@@ -102,6 +105,8 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
   );
   const valueLatex = r?.collectionLatex ??
     (r?.number === undefined ? "" : texValue(r.number, r.unit ?? "", b.precision));
+  const description = [speech ?? spokenEquation(b, r), r?.symbols.map(symbolDescription).join("; ")]
+    .filter(Boolean).join(" ");
   return (
     <>
       <div
@@ -109,7 +114,7 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
           b.source.length > 75 ? "formula-line long-formula" : "formula-line"
         }
         role="math"
-        aria-description={r?.symbols.map(symbolDescription).join("; ")}
+        aria-description={description}
         aria-label={
           b.source + (r?.display ? (r.evaluate ? " " : " = ") + r.display : "")
         }
@@ -196,6 +201,7 @@ export function RegionLayer({
   scale = 1,
   mark,
   onSelect,
+  onRegionFocus,
   onEdit,
   editing,
   onMove,
@@ -213,6 +219,7 @@ export function RegionLayer({
   // Scale logical coordinates before the browser clamps very distant CSS positions.
   const factor = projected ? scale : 1;
   const printMath = useContext(PrintMath);
+  const layerId = useId();
   const compact = projected && !printMath && scale < 0.08;
   const body = useRef<HTMLDivElement>(null);
   const suppressClick = useRef(false);
@@ -586,11 +593,16 @@ export function RegionLayer({
           }}
         />
       )}
-      {blocks.map((b) => {
+      {(onSelect ? ordered(blocks) : blocks).map((b, index) => {
         const r = results.get(b.id),
           ref = b.kind === "summary" ? results.get(b.target) : undefined;
         const active = editing?.target.id === b.id ? editing : undefined;
         const overview = compact && !active;
+        const regionName = b.label || (b.kind === "text" ? b.text :
+          b.kind === "equation" ? "Equação" : b.kind === "verification" ? "Verificação" : b.kind);
+        const speech = onSelect && b.kind === "equation" ? spokenEquation(b, r) : undefined;
+        const descriptionId = speech && !active ? `${layerId}-fala-${index}` : undefined;
+        const scratchMessage = b.scratch ? "Rascunho omitido do relatório" : undefined;
         const label =
           active?.target.field === "label" ? (
             <TextEditor {...active} block={b} />
@@ -601,10 +613,9 @@ export function RegionLayer({
             data-region={b.id}
             tabIndex={onSelect ? 0 : undefined}
             role={onSelect ? "group" : undefined}
-            aria-label={b.label || (b.kind === "text" ? b.text : b.kind === "verification" ? "Verificação" : b.kind)}
-            aria-description={
-              b.scratch ? "Rascunho omitido do relatório" : undefined
-            }
+            aria-label={regionName}
+            aria-describedby={descriptionId}
+            aria-description={descriptionId ? undefined : scratchMessage}
             className={`block b-${b.kind} ${overview ? "overview-region" : ""} ${active ? "editing" : ""} ${selection.includes(b.id) ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
             style={{
               ...(b.kind === "equation" && b.appearance?.size
@@ -617,6 +628,10 @@ export function RegionLayer({
                 ? Math.max(4, blockHeight(b) * factor)
                 : undefined,
               scale: projected && !overview ? scale : undefined,
+            }}
+            onFocus={(e) => {
+              if (e.target === e.currentTarget && e.currentTarget.matches(":focus-visible"))
+                onRegionFocus?.(b.id);
             }}
             onClick={(e) => {
               e.stopPropagation();
@@ -657,12 +672,16 @@ export function RegionLayer({
               }
             }}
           >
+            {descriptionId && (
+              <span id={descriptionId} hidden>{speech}{scratchMessage && " " + scratchMessage}</span>
+            )}
             {!overview && (
               <>
                 {b.scratch && <span className="scratch-label">Rascunho</span>}
                 {onMove && (
                   <button
                     className="drag"
+                    tabIndex={-1}
                     aria-label={"Mover " + (b.label || "região")}
                     onPointerDown={(e) => {
                       if (e.shiftKey || e.ctrlKey || e.metaKey) {
@@ -680,6 +699,7 @@ export function RegionLayer({
                   <button
                     type="button"
                     className="resize"
+                    tabIndex={-1}
                     data-keep-editor={active ? true : undefined}
                     aria-label={"Redimensionar " + (b.label || "região")}
                     onPointerDown={(e) => gesture(e, b, "resize")}
@@ -751,7 +771,7 @@ export function RegionLayer({
                         appearance={b.appearance}
                       />
                     ) : (
-                      <EqView b={b} r={r} />
+                      <EqView b={b} r={r} speech={speech} />
                     )}
                   </>
                 )}
