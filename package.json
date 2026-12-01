@@ -19,6 +19,7 @@
     "test": "vitest run",
     "check": "tsc --noEmit && vitest run",
     "test:e2e": "playwright test",
+    "benchmark:engine": "node scripts/benchmark-engine.mjs",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build"
   },

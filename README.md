@@ -148,10 +148,13 @@ O [JSON Schema do MathStruct](schemas/mathstruct.schema.json) e os [arquivos de 
 
 ```sh
 npm run check
+npm run benchmark:engine
 npm run build
 npx playwright install chromium
 npm run test:e2e
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
+
+As [referências numéricas e medições do motor](docs/BENCHMARKS.md) explicam as tolerâncias dos testes e como repetir o benchmark de recálculo em 300 regiões.
 
 Os testes de exportação no navegador usam o executável `pdftotext` (Poppler) para conferir o texto de cada página do PDF. Os testes verificam resultados analíticos da viga e do oscilador, unidades incompatíveis, escopo, edição visual, arquivos e impressão em diferentes formatos. O motor consome as operações permitidas de math.js. MathLive cuida da escrita e apresentação. A interface é React com TypeScript e Vite. O código do MathStruct usa a [licença MIT](LICENSE).
