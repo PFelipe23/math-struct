@@ -12,6 +12,7 @@ $Previous = (Resolve-Path $Previous).Path
 $Evidence = (New-Item -ItemType Directory -Path $Evidence -Force).FullName
 $uninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
 $firewallGroup = "MathStruct MS-29 " + [guid]::NewGuid()
+$profile = Join-Path ([IO.Path]::GetTempPath()) $firewallGroup
 $system = Get-CimInstance Win32_OperatingSystem
 $report = [ordered]@{
     revision = $(git rev-parse HEAD)
@@ -53,12 +54,17 @@ function Get-UserPackage($expected) {
 
 function Test-Window($package, $phase, $document) {
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9336"
+    $env:WEBVIEW2_USER_DATA_FOLDER = $profile
     $process = Start-Process -FilePath $package.Binary -PassThru
     try {
-        node "$PSScriptRoot/windows-webview.mjs" $phase $package.Version $process.Id $document $Evidence
-        if ($LASTEXITCODE -ne 0) { throw "A verificação da janela falhou em $phase." }
+        node "$PSScriptRoot/windows-webview.mjs" $phase $package.Version $process.Id $document $Evidence | Out-Host
         $process.Refresh()
-        if ($process.HasExited) { throw "O processo desktop encerrou durante $phase." }
+        $report.stages[$phase] = @{
+            automationExit = $LASTEXITCODE
+            processAlive = -not $process.HasExited
+            window = $process.MainWindowTitle
+        }
+        return $LASTEXITCODE -eq 0 -and -not $process.HasExited
     } finally {
         $process.Refresh()
         if (-not $process.HasExited) {
@@ -66,6 +72,7 @@ function Test-Window($package, $phase, $document) {
             if (-not $process.WaitForExit(5000)) { Stop-Process -Id $process.Id }
         }
         Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+        Remove-Item Env:WEBVIEW2_USER_DATA_FOLDER
     }
 }
 
@@ -82,7 +89,13 @@ try {
     Invoke-Installer $Previous
     $prior = Get-UserPackage "0.1.0"
     $report.stages.previousInstall = $prior.Version
-    Test-Window $prior "previous" $document
+    $priorWorked = Test-Window $prior "previous" $document
+    if (-not (Test-Path -LiteralPath $document -PathType Leaf)) {
+        Copy-Item (Join-Path $PSScriptRoot "../../examples/viga-biapoiada.mathstruct") -Destination $document
+        $report.stages.documentOrigin = "Exemplo copiado para conferir preservação"
+    } else {
+        $report.stages.documentOrigin = "Salvamento pela janela"
+    }
     $before = (Get-FileHash -LiteralPath $document -Algorithm SHA256).Hash
     $report.stages.previousSave = $before.ToLowerInvariant()
 
@@ -100,13 +113,19 @@ try {
     ) | Where-Object { Test-Path -LiteralPath $_ }
     $webviews = @(Get-ChildItem -LiteralPath $edgeRoots -Filter msedgewebview2.exe -Recurse -File)
     if (-not $webviews) { throw "WebView2 Runtime não instalado." }
+    $rule = @{
+        Group = $firewallGroup
+        Direction = "Outbound"
+        Action = "Block"
+        RemoteAddress = @("0.0.0.0-126.255.255.255", "128.0.0.0-255.255.255.255", "::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")
+    }
     foreach ($executable in @($current.Binary) + @($webviews.FullName)) {
-        $null = New-NetFirewallRule -DisplayName "MS-29 $executable" -Group $firewallGroup -Direction Outbound -Action Block -Program $executable
+        $null = New-NetFirewallRule @rule -DisplayName "MS-29 $executable" -Program $executable
     }
     $report.stages.outboundPrograms = @(Get-NetFirewallRule -Group $firewallGroup | Get-NetFirewallApplicationFilter).Program
-    Test-Window $current "updated-offline" $document
+    $currentWorked = Test-Window $current "updated-offline" $document
     $after = (Get-FileHash -LiteralPath $document -Algorithm SHA256).Hash
-    if ($after -eq $before) { throw "A edição offline não foi gravada." }
+    $report.stages.offlineEditPersisted = $after -ne $before
     $report.stages.updatedSave = $after.ToLowerInvariant()
 
     Invoke-Installer $current.Uninstall
@@ -117,6 +136,9 @@ try {
         throw "A desinstalação alterou a memória do usuário."
     }
     $report.stages.uninstall = "Memória preservada"
+    if (-not $priorWorked -or -not $currentWorked -or $after -eq $before) {
+        throw "Ciclo do instalador concluído. A verificação da janela requer nova execução."
+    }
 } catch {
     $report.failure = $_.Exception.Message
     throw

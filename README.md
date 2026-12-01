@@ -134,6 +134,8 @@ Com os [pré-requisitos do Tauri 2](https://v2.tauri.app/start/prerequisites/) i
 
 O identificador desktop é `br.com.openstruct.mathstruct`. Instale pelo Struct Launcher ou baixe um pacote assinado no hub do OpenStruct. A configuração do Windows x86_64 usa NSIS por usuário. O Linux x86_64 usa AppImage. A esteira gera artefatos de teste de ambos os sistemas e o pacote web. A identidade do MathStruct reúne o retrato de Pitágoras e o símbolo de somatório sobre fundo carmim. [Notas de versão](.github/release-notes) · [Instaladores](https://github.com/ricardocorsini/openstruct-catalog/releases?q=mathstruct)
 
+O roteiro de homologação documenta como repetir a instalação, o uso offline, a impressão, a atualização e a desinstalação dos pacotes. [Homologação desktop](docs/HOMOLOGACAO-DESKTOP.md)
+
 ## Código e validação
 
 | Área | Localização |
