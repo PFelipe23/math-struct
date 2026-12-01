@@ -55,14 +55,14 @@ button:focus-visible,
 button svg {
   flex-shrink: 0;
 }
-button.primary {
+button.primary, .navigation-open-url {
   background: var(--purple);
   color: white;
   border: 1px solid var(--purple);
   padding: 9px 14px;
   font-weight: 600;
 }
-button.primary:hover:not(:disabled) {
+button.primary:hover:not(:disabled), .navigation-open-url:hover {
   background: var(--purple-dark);
 }
 .app {
@@ -571,6 +571,78 @@ button.primary:hover:not(:disabled) {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+.anchor-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  font-size: 11px;
+  color: #514487;
+  overflow-wrap: anywhere;
+}
+.region-links { display: grid; gap: 3px; justify-items: start; margin-top: 3px; }
+.region-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 5px;
+  max-width: 100%;
+  min-height: 20px;
+  color: #403281;
+  font-size: 12px;
+  text-align: left;
+}
+.region-link span, .link-destination, .navigation-list-item > small { overflow-wrap: anywhere; }
+.region-link small { color: #982c24; }
+.note-link {
+  display: inline;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #403281;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.note-link[aria-label] { text-decoration-style: dashed; color: #982c24; }
+.note-link-warning { display: inline-block; margin-inline-start: 3px; vertical-align: baseline; }
+.navigation-settings {
+  border-top: 1px solid #e1e1eb;
+  padding: 8px 0;
+}
+.navigation-settings > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.navigation-settings > form { margin-top: 8px; }
+.navigation-settings label, .navigation-form label {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 9px;
+  font-size: 13px;
+}
+.navigation-settings input, .navigation-form :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+}
+.navigation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.navigation-list-item {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 6px;
+  border: 1px solid #e1e1eb;
+  border-radius: 4px;
+}
+.navigation-dialog { width: min(440px, calc(100% - 32px)); }
+.navigation-dialog::backdrop { background: #1f253962; }
+.navigation-dialog .dialog-actions { flex-wrap: wrap; }
+.navigation-open-url {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 6px;
+  text-decoration: none;
 }
 .block .drag,
 .block .resize {

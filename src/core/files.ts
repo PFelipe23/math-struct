@@ -1,15 +1,17 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { deserialize, fileName, MAX_FILE_BYTES, serialize } from "./file";
 import type { Worksheet } from "./model";
+import { nativeLinkPath, sameNativeLinkFile, webDestination, worksheetLinkPath } from "./navigation";
 
 const filters = [{ name: "MathStruct", extensions: ["mathstruct"] }];
 const csvFilters = [{ name: "CSV", extensions: ["csv"] }];
 
 async function pickNativeFile(
   filters: { name: string; extensions: string[] }[],
+  defaultPath?: string,
 ) {
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const path = await open({ multiple: false, filters });
+  const path = await open({ multiple: false, filters, ...(defaultPath ? { defaultPath } : {}) });
   if (!path) return null;
   const { stat } = await import("@tauri-apps/plugin-fs");
   if ((await stat(path)).size > MAX_FILE_BYTES)
@@ -22,6 +24,59 @@ export async function openNative() {
   if (!path) return null;
   const { readTextFile } = await import("@tauri-apps/plugin-fs");
   return { doc: deserialize(await readTextFile(path)), path };
+}
+
+export async function chooseNativeWorksheet(defaultPath?: string) {
+  return pickNativeFile(filters, defaultPath);
+}
+
+export async function openNativeLink(source: string, relative: string) {
+  const expected = nativeLinkPath(source, relative);
+  const { readTextFile, stat } = await import("@tauri-apps/plugin-fs");
+  // A previously approved file can be opened again. Otherwise the file dialog
+  // grants access only to the file explicitly chosen by the user.
+  const info = await stat(expected).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.startsWith("forbidden path:")) return null;
+    throw new Error("Não foi possível localizar ou ler o arquivo do vínculo.");
+  });
+  if (info && !info.isFile) throw new Error("O destino não é um arquivo .mathstruct.");
+  const path = info ? expected : await chooseNativeWorksheet(expected);
+  if (!path) return null;
+  if (!sameNativeLinkFile(expected, path))
+    throw new Error("O arquivo selecionado não corresponde ao destino. Use Reparar vínculo para escolher outro.");
+  if (info && info.size > MAX_FILE_BYTES) throw new Error("O arquivo excede 16 MiB.");
+  return { doc: deserialize(await readTextFile(path)), path };
+}
+
+export async function openNativeWebLink(address: string) {
+  await invoke("open_web_link", { address: webDestination(address) });
+}
+
+export function browserFolderFiles(files: Iterable<File>) {
+  const members = new Map<string, File>();
+  let folder = "";
+  for (const file of files) {
+    const [root, ...parts] = file.webkitRelativePath.split("/");
+    if (!root || !parts.length || !/\.mathstruct$/i.test(file.name)) continue;
+    const path = parts.join("/");
+    if ((folder && root !== folder) || members.has(path))
+      throw new Error("Selecione uma única pasta de memórias.");
+    try {
+      if (worksheetLinkPath(path) !== path) continue;
+    } catch {
+      continue;
+    }
+    folder = root;
+    members.set(path, file);
+  }
+  if (!members.size) throw new Error("A pasta não contém memórias .mathstruct.");
+  return { name: folder, members };
+}
+
+export async function readBrowserWorksheet(file: File) {
+  if (file.size > MAX_FILE_BYTES) throw new Error("O arquivo excede 16 MiB.");
+  return deserialize(await file.text());
 }
 
 export async function openNativeCsv() {

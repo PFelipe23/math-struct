@@ -8,6 +8,10 @@ import {
 import { MAX_CELL_LENGTH, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, tableColumnIdentifier } from "./table";
 import { formulaSyntax } from "./syntax";
 import { MODEL_LIMITS, validateRevision, type ModelInfo } from "./modelInfo";
+import {
+  anchorName, MAX_ANCHOR_NAME, MAX_LINK_DESTINATION, MAX_LINK_LABEL, MAX_LINKS_PER_REGION,
+  validInlineText, webDestination, worksheetLinkPath, type NavigationLink,
+} from "./navigation";
 import { isVerificationOperator, type VerificationOperand } from "./verification";
 import { MAX_CUSTOM_UNITS, MAX_UNIT_SYMBOL, MAX_UNIT_REFERENCE, resolveUnits } from "./units";
 import {
@@ -57,6 +61,39 @@ function documentId(value: unknown) {
   const id = str(value, 100);
   if (!id) throw new Error("Identificador da memória vazio.");
   return id;
+}
+
+function readNavigationLinks(raw: unknown, text: boolean): NavigationLink[] {
+  if (!Array.isArray(raw) || raw.length > MAX_LINKS_PER_REGION)
+    throw new Error("Lista de vínculos de navegação inválida.");
+  const ids = new Set<string>();
+  return raw.map((value) => {
+    const link = obj(value), dest = obj(link.destination);
+    const id = uniqueId(link.id, ids);
+    const label = str(link.label, MAX_LINK_LABEL).trim();
+    if (!label) throw new Error("O vínculo de navegação precisa de um rótulo.");
+    const inlineText = link.inlineText === undefined ? undefined : str(link.inlineText, MAX_LINK_LABEL);
+    if (inlineText !== undefined && (!text || !validInlineText(inlineText)))
+      throw new Error("Trecho do vínculo de navegação inválido.");
+    const base = { id, label, ...(inlineText === undefined ? {} : { inlineText }) };
+    switch (dest.kind) {
+      case "anchor":
+        return {
+          ...base,
+          destination: {
+            kind: "anchor",
+            regionId: str(dest.regionId, 100),
+            ...(dest.hint === undefined ? {} : { hint: anchorName(str(dest.hint, MAX_ANCHOR_NAME)) }),
+          },
+        };
+      case "file":
+        return { ...base, destination: { kind: "file", path: worksheetLinkPath(str(dest.path, MAX_LINK_DESTINATION)) } };
+      case "web":
+        return { ...base, destination: { kind: "web", url: webDestination(str(dest.url, MAX_LINK_DESTINATION)) } };
+      default:
+        throw new Error("Tipo de vínculo de navegação desconhecido.");
+    }
+  });
 }
 
 function readVerificationOperand(value: unknown): VerificationOperand {
@@ -145,6 +182,8 @@ function readBlock(
     throw new Error("A marca de rascunho deve ser booleana.");
   const base = {
     ...(b.scratch === undefined ? {} : { scratch: b.scratch }),
+    ...(b.anchor === undefined ? {} : { anchor: anchorName(str(b.anchor, MAX_ANCHOR_NAME)) }),
+    ...(b.links === undefined ? {} : { links: readNavigationLinks(b.links, b.kind === "text") }),
     id: uniqueId(b.id, ids),
     x: num(b.x, 0, legacy ? BODY_WIDTH - w + 0.01 : undefined),
     y: num(b.y, 0, legacy ? BODY_HEIGHT : undefined) + (legacyStartY ?? 0),

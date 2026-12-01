@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import {
   blockHeight,
-  LINE_BREAK,
   noteText,
   ordered,
   clamp,
@@ -41,6 +40,8 @@ import { TablePreview } from "./TableEditor";
 import { RootReportView } from "./RootReport";
 import { LinearSystemReportView } from "./LinearSystemReport";
 import { VerificationView } from "./VerificationView";
+import { inlineLinks } from "../core/navigation";
+import { AnchorBadge, LinkButton, NoteContent, type LinkAction, type LinkStatusFor } from "./NavigationLinks";
 import {
   TextEditor,
   textRange,
@@ -76,6 +77,8 @@ export interface RegionProps {
   onMark?: (p: Point) => void;
   onInsert?: (p: Point, source?: string) => void;
   onJump?: (id: string) => void;
+  onFollowLink?: LinkAction;
+  navigationStatus?: LinkStatusFor;
 }
 interface Props extends RegionProps {
   reportFileName: string;
@@ -209,6 +212,8 @@ export function RegionLayer({
   onMark,
   onInsert,
   onJump,
+  onFollowLink,
+  navigationStatus,
   symbolDocument,
 }: RegionProps & {
   className: string;
@@ -598,6 +603,9 @@ export function RegionLayer({
           ref = b.kind === "summary" ? results.get(b.target) : undefined;
         const active = editing?.target.id === b.id ? editing : undefined;
         const overview = compact && !active;
+        const canFollow = !active && !!onFollowLink && !!navigationStatus;
+        const placed = canFollow && b.kind === "text" && b.links ? inlineLinks(noteText(b.text), b.links) : [];
+        const attachments = canFollow && b.links?.filter((link) => !placed.some((item) => item.link.id === link.id));
         const regionName = b.label || (b.kind === "text" ? b.text :
           b.kind === "equation" ? "Equação" : b.kind === "verification" ? "Verificação" : b.kind);
         const speech = onSelect && b.kind === "equation" ? spokenEquation(b, r) : undefined;
@@ -630,7 +638,8 @@ export function RegionLayer({
               scale: projected && !overview ? scale : undefined,
             }}
             onFocus={(e) => {
-              if (e.target === e.currentTarget && e.currentTarget.matches(":focus-visible"))
+              if ((e.target === e.currentTarget || e.target.matches("button[data-navigation-link]")) &&
+                  e.target.matches(":focus-visible"))
                 onRegionFocus?.(b.id);
             }}
             onClick={(e) => {
@@ -678,6 +687,7 @@ export function RegionLayer({
             {!overview && (
               <>
                 {b.scratch && <span className="scratch-label">Rascunho</span>}
+                {canFollow && b.anchor && <AnchorBadge name={b.anchor} />}
                 {onMove && (
                   <button
                     className="drag"
@@ -717,17 +727,7 @@ export function RegionLayer({
                       }
                       data-edit-field="text"
                     >
-                      {noteText(b.text)
-                        .split("\n")
-                        .map((part, i) => {
-                          const Tag = b.style === "heading" ? "h2" : "p";
-                          return (
-                            <Tag key={i} data-paragraph>
-                              {part.replaceAll(LINE_BREAK, "\n")}
-                              {(!part || part.endsWith(LINE_BREAK)) && <br />}
-                            </Tag>
-                          );
-                        })}
+                      <NoteContent block={b} placed={placed} lookup={navigationStatus} onFollow={onFollowLink} />
                     </div>
                   ))}
                 {b.kind === "image" && (
@@ -856,6 +856,12 @@ export function RegionLayer({
                   <div className="formula-error">
                     <TriangleAlert size={13} />
                     {r.error}
+                  </div>
+                )}
+                {attachments && attachments.length > 0 && (
+                  <div className="region-links" aria-label="Vínculos de navegação">
+                    {attachments.map((link) => <LinkButton key={link.id} block={b} link={link}
+                      status={navigationStatus!(b, link)} onFollow={onFollowLink!} />)}
                   </div>
                 )}
               </>

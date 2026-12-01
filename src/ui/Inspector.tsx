@@ -21,6 +21,7 @@ import type { Result } from "../core/engine";
 import { PLOT_EVALUATION_LIMIT } from "../core/plotSampling";
 import { RootReportView } from "./RootReport";
 import { LinearSystemReportView } from "./LinearSystemReport";
+import { NavigationInspector, type LinkStatusFor } from "./NavigationLinks";
 import {
   expressionOperand,
   isVerificationOperator,
@@ -120,6 +121,10 @@ interface Props {
   onDiagnosticJump: (id: string) => void;
   onClose: () => void;
   onSummary: (id: string) => void;
+  navigationStatus: LinkStatusFor;
+  onAnchor: (regionId: string, name: string) => void;
+  onLinkEdit: (regionId: string, id?: string) => void;
+  onLinkRemove: (regionId: string, id: string) => void;
 }
 export function Inspector({
   doc,
@@ -142,6 +147,10 @@ export function Inspector({
   onDiagnosticJump,
   onClose,
   onSummary,
+  navigationStatus,
+  onAnchor,
+  onLinkEdit,
+  onLinkRemove,
 }: Props) {
   const outputUnits = useId();
   const registry = resolveUnits(doc.customUnits);
@@ -691,6 +700,10 @@ export function Inspector({
                 ))}
             </div>
           )}
+          <NavigationInspector block={b} blocks={doc.blocks} status={navigationStatus}
+            onAnchor={(name) => onAnchor(b.id, name)}
+            onEdit={(id) => onLinkEdit(b.id, id)}
+            onRemove={(id) => onLinkRemove(b.id, id)} />
           <details className="geometry">
             <summary>Posição e tamanho</summary>
             <div className="two-fields">
