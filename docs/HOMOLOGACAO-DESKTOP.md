@@ -44,7 +44,7 @@ Desinstale no Windows por **Aplicativos instalados**. No Linux remova apenas o A
 
 ## Repetir a verificação no Windows da CI
 
-O disparo manual com `desktop_qualification=true` exercita os instaladores NSIS reais numa conta descartável. A CI registra sistema, revisão, SHA-256, entrada de instalação por usuário, atualização, arquivo do usuário e remoção. A automação da janela usa o WebView2 e os diálogos nativos de arquivo. Regras de saída temporárias se aplicam ao executável instalado e ao WebView2 durante o teste offline. O artefato `MathStruct-windows-qualification` contém `resultado.json` e os arquivos gerados até o último passo executado. Use o roteiro interativo para confirmar a recuperação, o gráfico distante e o PDF nativo.
+O disparo manual com `desktop_qualification=true` exercita os instaladores NSIS reais numa conta descartável. A CI registra sistema, revisão, SHA-256, entrada de instalação por usuário, atualização, arquivo do usuário e remoção. A automação da janela usa Windows UI Automation para os controles do WebView2 e espera os diálogos nativos de arquivo em inglês na sessão da CI. Regras de saída temporárias se aplicam ao executável instalado e ao WebView2 durante o teste offline. O artefato `MathStruct-windows-qualification` contém `resultado.json`, capturas e os arquivos gerados até o último passo executado. Use o roteiro interativo para confirmar a recuperação, o gráfico distante e o PDF nativo.
 
 ```sh
 gh workflow run ci.yml --ref RAMO_DO_CANDIDATO -f desktop_qualification=true
@@ -68,3 +68,24 @@ Debian 13.7 x86_64, kernel 6.18.64, Xorg 21.1.16. A rede do aplicativo ficou iso
 - A viga abriu, recalculou de 54 para 96 kN·m e foi salva em `Ensaios de cálculo/Parábola da viga.mathstruct`. O arquivo armazenou o gráfico em `Y = 1090 px`.
 - Uma memória nova com `prova := 9^2` recuperou o resultado 81 por uma revisão local após encerramento abrupto.
 - A prévia apontou duas páginas. O diálogo nativo **Print to File** gerou quatro páginas A4, com folhas em branco nas posições 2 e 4. O rodapé do executável 0.2.0 também mostrou 0.1.0. Esses dois achados motivaram correções nesta contribuição.
+
+## Resultado após as correções
+
+O AppImage e o NSIS abaixo foram gerados para a mesma revisão `239dc7fab725ff69ff33fd0dc54ce47907bd9a31`, versão 0.2.0. [Pacotes, manifestos e registro do Windows](https://github.com/PFelipe23/math-struct/actions/runs/46761901314)
+
+| Pacote | Tamanho em bytes | SHA-256 |
+|---|---:|---|
+| `MathStruct_0.2.0_amd64.AppImage` | 82.770.424 | `d02ccfd5f3e41803bc6d2df95efaf2db76e39c6e7da02bd527d2c61b458a45bd` |
+| `MathStruct_0.2.0_x64-setup.exe` | 3.642.770 | `d9a217048baa2273b09da3eff3cedac4f08bcd75ffcbbea374c66c18aef0fe12` |
+
+### Linux
+
+- O AppImage corrigido mostrou a versão 0.2.0 na janela. A prévia e o PDF produzido pelo diálogo nativo concordaram em **duas páginas A4**. O PDF mediu 595 × 842 pontos. A página 1 mostrou 96 kN·m e a página 2 continha o diagrama. SHA-256 do PDF `df7ff2daf94a77e5c319f67cac6f4876991626100f15a4e53f315cc4da90c044`.
+- A versão 0.1.0 foi executada a partir da cópia instalada na pasta do usuário e salvou a viga. Ao substituir o AppImage pelo 0.2.0, a janela importou o rascunho antigo e reabriu a viga anterior com 54 kN·m. O SHA-256 da memória continuou `641e87782fcb9a51237cbc20a2fc1c4ed5d8f9705fee5358ba6af597d0355257`.
+- O aplicativo reabriu também a viga editada e a prova de recuperação, salvas com espaços e acentos no caminho. O oscilador abriu offline e mostrou deslocamento inicial de 20 mm. Após remover o AppImage instalado, os três arquivos de ensaio conservaram os respectivos hashes.
+
+### Windows
+
+Windows Server 2025 Datacenter x64, build 26100, WebView2 157.0.4341.60, em conta descartável da CI. A execução confirmou no registro a instalação por usuário da 0.1.0, a atualização para 0.2.0 no mesmo caminho e a remoção da entrada e do executável. O título da janela apareceu nas duas versões. Na abertura da candidata, as regras de saída estavam aplicadas ao MathStruct e ao WebView2.
+
+A tentativa de acessar a janela por DevTools do WebView2 recebeu conexão recusada. Para verificar a preservação na atualização e na desinstalação, o ensaio usou uma cópia do exemplo. O SHA-256 de `Viga · ensaio.mathstruct` foi `886dbbff8010435eea60037081fc64ab403be5b5eeb0187196884fe1b1751030` antes da atualização e após desinstalar. O artefato `MathStruct-windows-qualification` da execução registra as etapas concluídas e a falha da automação. [Artefatos da execução](https://github.com/PFelipe23/math-struct/actions/runs/46761901314#artifacts)

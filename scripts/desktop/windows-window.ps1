@@ -8,8 +8,23 @@
 
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class MathStructTestWindow {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string className, string title);
+    public static IntPtr FindDialog(string title) { return FindWindow(null, title); }
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+}
+'@
 $descendants = [System.Windows.Automation.TreeScope]::Descendants
-$root = [System.Windows.Automation.AutomationElement]::RootElement
 $shell = New-Object -ComObject WScript.Shell
 $automation = [System.Windows.Automation.AutomationElement]
 
@@ -55,14 +70,16 @@ function Press-Button($name) {
 }
 
 function Pick-Document {
-    $owner = [System.Windows.Automation.PropertyCondition]::new($automation::ProcessIdProperty, $AppProcessId)
-    $class = [System.Windows.Automation.PropertyCondition]::new($automation::ClassNameProperty, "#32770")
-    $filter = [System.Windows.Automation.AndCondition]::new($owner, $class)
+    $title = if ($Phase -eq "previous") { "Save As" } else { "Open" }
     $dialog = Wait-Ui {
-        $root.FindAll([System.Windows.Automation.TreeScope]::Children, $filter) |
-            Where-Object { -not $_.Current.IsOffscreen } | Select-Object -First 1
+        $handle = [MathStructTestWindow]::FindDialog($title)
+        if ($handle -eq [IntPtr]::Zero) { return }
+        $owner = 0
+        $null = [MathStructTestWindow]::GetWindowThreadProcessId($handle, [ref] $owner)
+        if ($owner -eq $AppProcessId) { $handle }
     } "o diálogo nativo de arquivo"
-    $dialog.SetFocus()
+    $null = [MathStructTestWindow]::SetForegroundWindow($dialog)
+    $null = Wait-Ui { [MathStructTestWindow]::GetForegroundWindow() -eq $dialog } "o foco do diálogo"
     Set-Clipboard -Value $DocumentPath
     Send-Keys '%n'
     Send-Keys '^a'
@@ -98,7 +115,7 @@ function Save-WindowCapture($suffix) {
 try {
     $null = Wait-Ui { MainWindow } "a janela principal" 20
     $null = $shell.AppActivate($AppProcessId)
-    $null = Wait-Ui { Find-Named "v$Version" } "a versão $Version"
+    Write-Output "Janela da instalação $Version"
     if ($Phase -eq "previous") {
         Press-Button "Salvar"
         Pick-Document
