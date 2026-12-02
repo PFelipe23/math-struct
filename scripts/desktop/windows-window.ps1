@@ -149,9 +149,12 @@ try {
             }
             Press-Button "Arquivo"
             Press-Button "Novo documento"
-            if (Find-Named "Trocar documento" ([System.Windows.Automation.ControlType]::Button)) {
-                Press-Button "Trocar documento"
-            }
+            $null = Wait-Ui {
+                $empty = Find-Named "0 regiões"
+                if ($empty) { return $empty }
+                $confirm = Find-Named "Trocar documento" ([System.Windows.Automation.ControlType]::Button)
+                if ($confirm) { Press-Button "Trocar documento" }
+            } "a folha vazia"
             Press-Button "Inserir equação"
             Press-Button "Entrada linear"
             $field = Wait-Ui {
@@ -164,14 +167,15 @@ try {
             Start-Sleep -Seconds 1
             $null = Wait-Ui { Find-Named "Rascunho salvo neste dispositivo" } "a confirmação do rascunho local"
         }
-        $null = Wait-Ui {
-            Find-Named "prova := 9^2" ([System.Windows.Automation.ControlType]::Button)
-        } "a memória nova com a equação prova := 9^2"
+        Press-Button "prova := 9^2"
         $null = Wait-Ui { Find-Named "81" } "o resultado 81"
         if ($Phase -eq "draft-recovered") {
             Press-Button "Salvar"
             Pick-Path "Save As" $DocumentPath
-            $null = Wait-Ui { (Read-SavedRegions).source -eq "prova := 9^2" } "a memória recuperada gravada em arquivo"
+            $null = Wait-Ui {
+                $regions = @(Read-SavedRegions)
+                $regions.Length -eq 1 -and $regions[0].source -eq "prova := 9^2"
+            } "a memória recuperada gravada em arquivo"
         }
     } elseif ($Phase -eq "previous") {
         Press-Button "Salvar"
