@@ -28,7 +28,7 @@ sha256sum MathStruct_0.2.0_amd64.AppImage
 1. Desconecte a rede da VM e mantenha o aplicativo em execução. Abra **Arquivo → Novo documento**. Insira uma equação pela entrada linear, digite `prova := 9^2` e confirme o resultado 81. Edite o número para 8, confira 64, salve em `Ensaios de cálculo/Prova de recuperação.mathstruct` e reabra pelo diálogo nativo.
 2. Edite a equação para `prova := 7^2`. Aguarde **Rascunho salvo neste dispositivo**. Encerre o processo do aplicativo e reabra. Confira 49 na revisão local e 64 no arquivo salvo. Guarde uma captura do retorno e anote qual revisão foi recuperada.
 3. Abra os exemplos **Oscilador amortecido** e **Viga biapoiada** pelo navegador da folha. Na viga use `L := 8 m` e confira 96 kN·m. Selecione **Diagrama de momento fletor**. Em **Posição e tamanho**, informe `Y = 1090 px`. Localize a região pelo navegador e confira a curva. Salve em `Ensaios de cálculo/Parábola da viga.mathstruct`, abra novamente pelo diálogo nativo e confira o valor e a posição.
-4. Na viga, use papel A4 retrato, **Exportar PDF → Imprimir ou salvar PDF** e todas as folhas. No Windows escolha o destino de PDF do diálogo do sistema. No Linux escolha **Print to File** e PDF. Compare o tamanho, a contagem e o conteúdo do PDF com a prévia. Para a viga fora da margem espera-se duas páginas A4, o valor 96 kN·m na primeira e o diagrama na segunda.
+4. Na viga, use papel A4 retrato, **Exportar PDF → Imprimir ou salvar PDF** e todas as folhas. No Windows escolha o destino de PDF e confira o tamanho do papel no painel do driver. No Linux escolha **Print to File** e PDF. Compare o tamanho, a contagem e o conteúdo do PDF com a prévia. Com A4 selecionado no destino, espera-se duas páginas A4, o valor 96 kN·m na primeira e o diagrama na segunda.
 
 ```sh
 pdfinfo viga-a4.pdf
@@ -113,3 +113,11 @@ No Windows, a 0.1.0 salvou `Memórias de cálculo\Viga · ensaio.mathstruct` pel
 Uma tentativa pela entrada linear da folha parou na identificação do controle pela automação. O reensaio com o mesmo NSIS da revisão `f265e2b` encontrou o campo pela fórmula existente. A 0.2.0 reabriu o arquivo da 0.1.0, alterou `L := 6 m` para `L := 8 m` com a saída de rede bloqueada e salvou no caminho com espaços e acentos. O SHA-256 do arquivo editado foi `907e5edb32c50a9686fb3640dd90bcb604c74d05f9cd985be8d5701bfe6dc2eb` antes e depois de desinstalar. [Reteste aprovado](https://github.com/PFelipe23/math-struct/actions/runs/46766405709)
 
 O reensaio também abriu uma cópia dessa memória com `beam-plot.y = 1090`, localizou a curva pelo navegador e imprimiu pelo painel nativo do WebView2. **Microsoft Print to PDF** produziu duas páginas Carta de 612 × 792 pontos, com 96 kN·m na primeira e o diagrama na segunda, conferidos visualmente. O documento estava configurado em A4. Confira o papel no diálogo nativo quando precisar conservar esse formato no Windows. O PDF registrado teve SHA-256 `90522971560c1eedb38d710b2d8f6b25142b736d937daa2030ee37acf629adb0`. [Impressão Windows pelo mesmo NSIS](https://github.com/PFelipe23/math-struct/actions/runs/46767634403#artifacts)
+
+A execução final reutilizou o NSIS de `f265e2b` e repetiu o ciclo completo com as regras de saída ativas. Na 0.2.0, criou uma folha vazia, digitou `prova := 9^2` e aguardou a confirmação do rascunho. O aplicativo recuperou a equação e o resultado 81 após o encerramento abrupto. A memória recuperada foi gravada pelo diálogo nativo com o nome `Prova de recuperação.mathstruct`. A desinstalação preservou os arquivos da viga editada e da memória recuperada. [Execução final e artefatos](https://github.com/PFelipe23/math-struct/actions/runs/46893820338#artifacts)
+
+| Evidência Windows da execução final | SHA-256 |
+|---|---|
+| Viga editada e preservada na desinstalação | `452aae2fabc1e3e02aec2c012eda560ee68df44ae8564cc7ee59ecae0e4511de` |
+| Memória recuperada e preservada na desinstalação | `f837feff6005fd4224c57ac830e09ba32224960639ea5a0944431b318a680433` |
+| PDF nativo de duas páginas Carta | `11c4712a68343607e3babcdd111468513955d6ac997d30490a9fb9ad50aba811` |
