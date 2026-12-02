@@ -150,7 +150,7 @@ try {
             Press-Button "Arquivo"
             Press-Button "Novo documento"
             $null = Wait-Ui {
-                $empty = Find-Named "0 regiões"
+                $empty = Find-Named "Clique na área e digite uma equação."
                 if ($empty) { return $empty }
                 $confirm = Find-Named "Trocar documento" ([System.Windows.Automation.ControlType]::Button)
                 if ($confirm) { Press-Button "Trocar documento" }
