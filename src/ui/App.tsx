@@ -1,4 +1,5 @@
 import { UnitSettings } from "./UnitSettings";
+import { version } from "../../package.json";
 import { flushSync } from "react-dom";
 import {
   useEffect,
@@ -2415,7 +2416,7 @@ export function App() {
           </span>
         )}
         <span className="draft-status">{draftStatus}</span>
-        <span>v0.1.0</span>
+        <span>v{version}</span>
       </footer>
       <div className="screen-reader-only" aria-live="polite" aria-atomic="true" data-calculation-announcement>
         {announcement}

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Block, Worksheet } from "../core/model";
 import type { Result } from "../core/engine";
 import { modelPrintPages } from "../core/modelInfo";
@@ -436,7 +436,11 @@ export function PrintOutput({
         </dialog>
       )}
       {printing && (
-        <div className="print-pages" aria-hidden="true">
+        <div
+          className="print-pages"
+          aria-hidden="true"
+          style={{ "--print-paper-height": g.height + "px" } as CSSProperties}
+        >
           <style>{`@page {size:${g.width}px ${g.height}px;margin:0;}`}</style>
           {error ||
             (!chosen.length
